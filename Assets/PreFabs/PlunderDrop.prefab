@@ -125,9 +125,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: bef0b21d8b882fb49b566676a98bf8cb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlunderPickup
-  dropType: 1
+  dropType: 2
   bonusMaxHp: 15
   bonusSpeedMult: 0.05
-  bonusDamageMult: 0.06
+  bonusDamageMult: 0.15
   bobSpeed: 3
   bobHeight: 0.2

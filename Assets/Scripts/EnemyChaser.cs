@@ -29,7 +29,8 @@ public class EnemyChaser : MonoBehaviour
     private static PlayerStats playerStats;
     private static bool missingPlayerWarningLogged;
 
-    private float nextAttackTime;
+    private float attackCooldownRemaining;
+    private float playerSearchRemaining;
     private float telegraphRemaining;
     private bool isTelegraphing;
     private Renderer[] renderers;
@@ -48,10 +49,10 @@ public class EnemyChaser : MonoBehaviour
 
     private void Start()
     {
-        if (!TryAcquirePlayer() && !missingPlayerWarningLogged)
+        if ((!TryAcquirePlayer() || playerStats == null) && !missingPlayerWarningLogged)
         {
             Debug.LogWarning(
-                "EnemyChaser could not find a player. Add PlayerStats or PlayerMotor, or name the player GameObject 'Player'.",
+                "EnemyChaser could not find a usable player. Add PlayerStats or PlayerMotor, or name the player GameObject 'Player' and attach PlayerStats.",
                 this);
             missingPlayerWarningLogged = true;
         }
@@ -59,12 +60,22 @@ public class EnemyChaser : MonoBehaviour
 
     private void OnEnable()
     {
-        nextAttackTime = Time.time + firstAttackDelay;
+        attackCooldownRemaining = Mathf.Max(0f, firstAttackDelay);
     }
 
     private void Update()
     {
-        if (playerTransform == null && !TryAcquirePlayer()) return;
+        attackCooldownRemaining = Mathf.Max(0f, attackCooldownRemaining - Time.unscaledDeltaTime);
+        if (playerTransform == null)
+        {
+            playerSearchRemaining -= Time.unscaledDeltaTime;
+            if (playerSearchRemaining > 0f) return;
+            if (!TryAcquirePlayer())
+            {
+                playerSearchRemaining = 0.5f;
+                return;
+            }
+        }
 
         if (knockbackVelocity.sqrMagnitude > 0.001f)
         {
@@ -105,13 +116,13 @@ public class EnemyChaser : MonoBehaviour
             if (telegraphRemaining <= 0f)
             {
                 CancelAttackTelegraph();
-                nextAttackTime = Time.time + attackCooldown;
+                attackCooldownRemaining = Mathf.Max(0f, attackCooldown);
                 playerStats.TakeDamage(attackDamage * difficultyDamageScale);
             }
             return;
         }
 
-        if (playerStats != null && distance <= attackRange && Time.time >= nextAttackTime)
+        if (playerStats != null && distance <= attackRange && attackCooldownRemaining <= 0f)
         {
             isTelegraphing = true;
             telegraphRemaining = attackTelegraphDuration;
@@ -150,14 +161,28 @@ public class EnemyChaser : MonoBehaviour
         if (playerTransform != null) return true;
 
         PlayerStats stats = FindAnyObjectByType<PlayerStats>();
+        if (stats != null)
+        {
+            playerStats = stats;
+            playerTransform = stats.transform;
+            return true;
+        }
+
         PlayerMotor motor = FindAnyObjectByType<PlayerMotor>();
-        GameObject player = motor != null
-            ? motor.gameObject
-            : stats != null ? stats.gameObject : GameObject.Find("Player");
+        if (motor != null)
+        {
+            playerTransform = motor.transform;
+            playerStats = motor.GetComponentInParent<PlayerStats>();
+            if (playerStats == null)
+                playerStats = motor.GetComponentInChildren<PlayerStats>();
+            return true;
+        }
+
+        GameObject player = GameObject.Find("Player");
         if (player == null) return false;
 
         playerTransform = player.transform;
-        playerStats = stats != null ? stats : player.GetComponentInParent<PlayerStats>();
+        playerStats = player.GetComponentInParent<PlayerStats>();
         if (playerStats == null)
             playerStats = player.GetComponentInChildren<PlayerStats>();
 

@@ -13,6 +13,8 @@ public class PlayerMotor : MonoBehaviour
     [SerializeField] private float gravity = -25f;
     [Tooltip("Optional. Assign the camera to move relative to its yaw; leave empty for world-space axes.")]
     [SerializeField] private Transform moveReference;
+    [SerializeField, Min(0f)] private float combatTurnSpeed = 1080f;
+    [SerializeField, Min(1f)] private float fallbackAimDistance = 50f;
 
     [Header("Dash")]
     [SerializeField] private float baseDashSpeed = 18f;
@@ -21,21 +23,35 @@ public class PlayerMotor : MonoBehaviour
 
     private CharacterController controller;
     private PlayerStats stats;
+    private ThirdPersonCamera aimCamera;
 
     private Vector3 lastMoveDirection;
     private Vector3 dashDirection;
     private float dashEndTime;
-    private float nextDashTime;
+    private float dashCooldownRemaining;
     private float verticalVelocity;
     private Vector3 externalImpulse;
     private float externalImpulseDecay = 12f;
+    private float combatStanceRemaining;
 
     private float SpeedMultiplier => stats != null ? Mathf.Max(0f, stats.speedMultiplier) : 1f; // speedMultiplier
+    public Vector3 AimPoint => aimCamera != null
+        ? aimCamera.AimPoint
+        : transform.position + transform.forward * fallbackAimDistance;
+    public Vector3 AimDirection => GetAimDirection(transform.position + Vector3.up);
+    public bool IsCombatStanceActive => combatStanceRemaining > 0f || Time.time < dashEndTime;
 
     private void Awake()
     {
         controller = GetComponent<CharacterController>();
         stats = GetComponent<PlayerStats>();
+        Camera mainCamera = Camera.main;
+        if (mainCamera != null)
+            aimCamera = mainCamera.GetComponent<ThirdPersonCamera>();
+        if (aimCamera == null)
+            aimCamera = FindAnyObjectByType<ThirdPersonCamera>();
+        if (moveReference == null && aimCamera != null)
+            moveReference = aimCamera.transform;
 
         Vector3 flatForward = transform.forward;
         flatForward.y = 0f;
@@ -44,11 +60,15 @@ public class PlayerMotor : MonoBehaviour
 
     private void Update()
     {
+        combatStanceRemaining = Mathf.Max(0f, combatStanceRemaining - Time.unscaledDeltaTime);
+        dashCooldownRemaining = Mathf.Max(0f, dashCooldownRemaining - Time.unscaledDeltaTime);
         Vector3 moveDirection = ReadMoveDirection();
         if (moveDirection.sqrMagnitude > 0.001f)
             lastMoveDirection = moveDirection.normalized;
 
         TryStartDash(moveDirection);
+        if (IsCombatStanceActive)
+            RotateTowardAim(Time.deltaTime);
 
         Vector3 horizontal;
         if (Time.time < dashEndTime)
@@ -78,12 +98,34 @@ public class PlayerMotor : MonoBehaviour
         externalImpulseDecay = Mathf.Max(0f, decayPerSecond);
     }
 
+    public Vector3 GetAimDirection(Vector3 origin)
+    {
+        if (aimCamera != null)
+            return aimCamera.GetAimDirection(origin);
+
+        Vector3 direction = AimPoint - origin;
+        return direction.sqrMagnitude > 0.0001f ? direction.normalized : transform.forward;
+    }
+
+    public void BeginCombatStance(float duration)
+    {
+        combatStanceRemaining = Mathf.Max(combatStanceRemaining, Mathf.Max(0f, duration));
+    }
+
+    public void FaceCombatDirection(Vector3 direction)
+    {
+        Vector3 flatDirection = Vector3.ProjectOnPlane(direction, Vector3.up);
+        if (flatDirection.sqrMagnitude > 0.001f)
+            transform.rotation = Quaternion.LookRotation(flatDirection.normalized, Vector3.up);
+    }
+
     public void StartForcedDash(Vector3 direction, float speed, float duration)
     {
         Vector3 flatDirection = Vector3.ProjectOnPlane(direction, Vector3.up);
         dashDirection = flatDirection.sqrMagnitude > 0.001f ? flatDirection.normalized : lastMoveDirection;
         dashEndTime = Time.time + Mathf.Max(0.05f, duration);
         baseDashSpeed = Mathf.Max(baseDashSpeed, speed);
+        BeginCombatStance(duration + 0.2f);
     }
 
     private void TryStartDash(Vector3 moveDirection)
@@ -91,12 +133,28 @@ public class PlayerMotor : MonoBehaviour
         Keyboard keyboard = Keyboard.current;
         if (keyboard == null) return;
 
-        if (keyboard.leftShiftKey.wasPressedThisFrame && Time.time >= nextDashTime)
+        if (keyboard.leftShiftKey.wasPressedThisFrame && dashCooldownRemaining <= 0f)
         {
-            dashDirection = moveDirection.sqrMagnitude > 0.001f ? moveDirection.normalized : lastMoveDirection;
+            Vector3 aimDirection = Vector3.ProjectOnPlane(
+                GetAimDirection(transform.position + Vector3.up), Vector3.up);
+            dashDirection = aimDirection.sqrMagnitude > 0.001f
+                ? aimDirection.normalized
+                : moveDirection.sqrMagnitude > 0.001f ? moveDirection.normalized : lastMoveDirection;
             dashEndTime = Time.time + dashDuration;
-            nextDashTime = Time.time + dashCooldown;
+            dashCooldownRemaining = Mathf.Max(0f, dashCooldown);
+            BeginCombatStance(dashDuration + 0.2f);
         }
+    }
+
+    private void RotateTowardAim(float deltaTime)
+    {
+        Vector3 aimDirection = Vector3.ProjectOnPlane(
+            GetAimDirection(transform.position + Vector3.up), Vector3.up);
+        if (aimDirection.sqrMagnitude < 0.001f) return;
+
+        Quaternion targetRotation = Quaternion.LookRotation(aimDirection.normalized, Vector3.up);
+        transform.rotation = Quaternion.RotateTowards(
+            transform.rotation, targetRotation, combatTurnSpeed * deltaTime);
     }
 
     private Vector3 ReadMoveDirection()

@@ -9,6 +9,7 @@ public class EnemyTarget : MonoBehaviour
     public float maxHpRewardOnKill = 5f;
 
     [Header("Optional Physical Drop (Organ / Graft / Tech)")]
+    public bool dropPlunderOrb;
     public GameObject plunderDropPrefab;
 
     [Header("Damage Feedback")]
@@ -74,7 +75,7 @@ public class EnemyTarget : MonoBehaviour
                 attackerStats.RegisterKill(flatDamageRewardOnKill, speedMultiplierRewardOnKill, maxHpRewardOnKill);
             }
 
-            if (plunderDropPrefab != null)
+            if (dropPlunderOrb && plunderDropPrefab != null)
             {
                 Instantiate(plunderDropPrefab, transform.position + Vector3.up * 0.5f, Quaternion.identity);
             }

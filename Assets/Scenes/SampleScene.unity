@@ -253,6 +253,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::PlayerMotor
   baseMoveSpeed: 8
   gravity: -24
+  moveReference: {fileID: 330585546}
+  combatTurnSpeed: 1080
+  fallbackAimDistance: 50
   baseDashSpeed: 22
   dashDuration: 0.16
   dashCooldown: 0.85
@@ -315,6 +318,11 @@ MonoBehaviour:
   hitboxRadius: 1.6
   comboWindow: 0.48
   thirdHitMultiplier: 1.35
+  strikeCooldowns:
+  - 0.28
+  - 0.32
+  - 0.42
+  strikeLungeSpeed: 1.5
   dashStrikeCooldown: 3
   dashStrikeSpeed: 22
   dashStrikeDuration: 0.16
@@ -482,6 +490,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ThirdPersonCamera
   target: {fileID: 262834695}
   shoulderOffset: {x: 0.65, y: 1.6, z: 0}
+  combatShoulderOffset: {x: 0.5, y: 1.55, z: 0}
   distance: 7
   height: 2.4
   mouseSensitivity: 2
@@ -491,6 +500,11 @@ MonoBehaviour:
   obstacleMask:
     serializedVersion: 2
     m_Bits: 4294967295
+  aimMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  aimDistance: 100
+  stanceBlendSpeed: 8
 --- !u!1 &410087039
 GameObject:
   m_ObjectHideFlags: 0
@@ -780,63 +794,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1001 &1884442251867579399
-PrefabInstance:
-  m_ObjectHideFlags: 0
-  serializedVersion: 2
-  m_Modification:
-    serializedVersion: 3
-    m_TransformParent: {fileID: 0}
-    m_Modifications:
-    - target: {fileID: 1947992845330962003, guid: 4b042ad35d481bf4e9ff5a9e9234fb4e, type: 3}
-      propertyPath: m_Name
-      value: Enemy_Drone
-      objectReference: {fileID: 0}
-    - target: {fileID: 3453824550591186695, guid: 4b042ad35d481bf4e9ff5a9e9234fb4e, type: 3}
-      propertyPath: m_LocalPosition.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 3453824550591186695, guid: 4b042ad35d481bf4e9ff5a9e9234fb4e, type: 3}
-      propertyPath: m_LocalPosition.y
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: 3453824550591186695, guid: 4b042ad35d481bf4e9ff5a9e9234fb4e, type: 3}
-      propertyPath: m_LocalPosition.z
-      value: 5
-      objectReference: {fileID: 0}
-    - target: {fileID: 3453824550591186695, guid: 4b042ad35d481bf4e9ff5a9e9234fb4e, type: 3}
-      propertyPath: m_LocalRotation.w
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: 3453824550591186695, guid: 4b042ad35d481bf4e9ff5a9e9234fb4e, type: 3}
-      propertyPath: m_LocalRotation.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 3453824550591186695, guid: 4b042ad35d481bf4e9ff5a9e9234fb4e, type: 3}
-      propertyPath: m_LocalRotation.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 3453824550591186695, guid: 4b042ad35d481bf4e9ff5a9e9234fb4e, type: 3}
-      propertyPath: m_LocalRotation.z
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 3453824550591186695, guid: 4b042ad35d481bf4e9ff5a9e9234fb4e, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 3453824550591186695, guid: 4b042ad35d481bf4e9ff5a9e9234fb4e, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 3453824550591186695, guid: 4b042ad35d481bf4e9ff5a9e9234fb4e, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.z
-      value: 0
-      objectReference: {fileID: 0}
-    m_RemovedComponents: []
-    m_RemovedGameObjects: []
-    m_AddedGameObjects: []
-    m_AddedComponents: []
-  m_SourcePrefab: {fileID: 100100000, guid: 4b042ad35d481bf4e9ff5a9e9234fb4e, type: 3}
 --- !u!1 &1535890200
 GameObject:
   m_ObjectHideFlags: 0
@@ -883,7 +840,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ArenaSpawner
   swarmerPrefab: {fileID: 510000001, guid: a1b2c3d4e5f60718293a4b5c6d7e8f90, type: 3}
-  dronePrefab: {fileID: 520000001, guid: b2c3d4e5f60718293a4b5c6d7e8f9012, type: 3}
+  dronePrefab: {fileID: 1947992845330962003, guid: b2c3d4e5f60718293a4b5c6d7e8f9012, type: 3}
   brutePrefab: {fileID: 530000001, guid: c3d4e5f60718293a4b5c6d7e8f901234, type: 3}
   director: {fileID: 1535890203}
   maxActiveEnemies: 5
@@ -916,5 +873,4 @@ SceneRoots:
   - {fileID: 832575519}
   - {fileID: 565301400}
   - {fileID: 262834695}
-  - {fileID: 1884442251867579399}
   - {fileID: 1535890201}

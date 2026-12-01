@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
@@ -13,6 +14,7 @@ public class PlayerCombat : MonoBehaviour
     [SerializeField] private float comboWindow = 0.48f;
     [SerializeField] private float thirdHitMultiplier = 1.35f;
     [SerializeField] private float[] strikeCooldowns = { 0.28f, 0.32f, 0.42f };
+    [SerializeField, Min(0f)] private float strikeLungeSpeed = 1.5f;
 
     [Header("Secondary Dash-Strike")]
     [SerializeField] private float dashStrikeCooldown = 3f;
@@ -51,13 +53,16 @@ public class PlayerCombat : MonoBehaviour
     private LineRenderer ring;
     private Material strikeMaterial;
     private Material ringMaterial;
-    private Transform cameraTransform;
-    private Vector3 cameraBaseLocalPosition;
+    private ThirdPersonCamera combatCamera;
     private Coroutine shakeRoutine;
     private float hitstopRemaining;
+    private readonly HashSet<EnemyTarget> hitTargets = new HashSet<EnemyTarget>();
 
     public float DashStrikeCooldownRemaining => Mathf.Max(0f, dashStrikeTimer);
     public float ShockwaveCooldownRemaining => Mathf.Max(0f, shockwaveTimer);
+    public Vector3 AimPoint => motor != null ? motor.AimPoint : transform.position + transform.forward * attackRange;
+    public Vector3 AimDirection => motor != null ? motor.AimDirection : transform.forward;
+    public bool IsCombatStanceActive => motor != null && motor.IsCombatStanceActive;
 
     private void Awake()
     {
@@ -65,10 +70,7 @@ public class PlayerCombat : MonoBehaviour
         motor = GetComponent<PlayerMotor>();
         CreateVisuals();
         if (Camera.main != null)
-        {
-            cameraTransform = Camera.main.transform;
-            cameraBaseLocalPosition = cameraTransform.localPosition;
-        }
+            combatCamera = Camera.main.GetComponent<ThirdPersonCamera>();
     }
 
     private void Update()
@@ -117,27 +119,41 @@ public class PlayerCombat : MonoBehaviour
         if (!attackBuffered || strikeCooldownRemaining > 0f) return;
 
         int step = comboTimer > 0f && comboStep > 0 ? comboStep : 0;
+        float attackSpeed = Mathf.Max(0.1f, stats.speedMultiplier);
         float cooldown = strikeCooldowns != null && strikeCooldowns.Length > 0
             ? strikeCooldowns[Mathf.Clamp(step, 0, strikeCooldowns.Length - 1)]
             : 0f;
         attackBuffered = false;
         PerformStrike(step);
-        strikeCooldownRemaining = Mathf.Max(0f, cooldown);
+        strikeCooldownRemaining = Mathf.Max(0f, cooldown / attackSpeed);
         comboStep = (step + 1) % 3;
-        comboTimer = comboWindow;
+        comboTimer = Mathf.Max(0f, comboWindow / attackSpeed);
     }
 
     private void PerformStrike(int step)
     {
+        Vector3 origin = transform.position + Vector3.up;
+        Vector3 aimDirection = GetHorizontalAimDirection(origin);
+        float attackSpeed = Mathf.Max(0.1f, stats.speedMultiplier);
+        motor.FaceCombatDirection(aimDirection);
+        motor.BeginCombatStance(comboWindow / attackSpeed + 0.15f);
+        motor.ApplyExternalImpulse(aimDirection * strikeLungeSpeed * attackSpeed, 16f);
         TriggerStrikeVisual(step);
-        Vector3 origin = transform.position + transform.forward * (attackRange * 0.6f) + Vector3.up * 1f;
         float damage = stats.GetAttackDamage() * (step == 2 ? thirdHitMultiplier : 1f);
+        Vector3 halfExtents = new Vector3(hitboxRadius, 1.2f, Mathf.Max(0.1f, attackRange * 0.5f));
+        Collider[] hits = Physics.OverlapBox(
+            origin + aimDirection * attackRange * 0.5f,
+            halfExtents,
+            Quaternion.LookRotation(aimDirection, Vector3.up),
+            ~0,
+            QueryTriggerInteraction.Ignore);
+        hitTargets.Clear();
         bool landed = false;
-        foreach (Collider hit in Physics.OverlapSphere(origin, hitboxRadius))
+        foreach (Collider hit in hits)
         {
             EnemyTarget enemy = hit.GetComponentInParent<EnemyTarget>();
-            if (enemy == null) continue;
-            Vector3 knockback = (enemy.transform.position - transform.position).normalized;
+            if (enemy == null || !hitTargets.Add(enemy)) continue;
+            Vector3 knockback = enemy.transform.position - origin;
             ApplyDamage(enemy, damage, knockback, step == 2 ? 8f : 5f, step == 2 ? 0.18f : 0f);
             landed = true;
         }
@@ -148,15 +164,26 @@ public class PlayerCombat : MonoBehaviour
     {
         if (dashStrikeTimer > 0f) return;
         dashStrikeTimer = dashStrikeCooldown;
-        Vector3 direction = transform.forward;
+        Vector3 origin = transform.position + Vector3.up;
+        Vector3 direction = GetHorizontalAimDirection(origin);
+        motor.FaceCombatDirection(direction);
+        motor.BeginCombatStance(dashStrikeDuration + 0.25f);
         motor.StartForcedDash(direction, dashStrikeSpeed, dashStrikeDuration);
-        TriggerRingVisual();
+        TriggerRingVisual(dashStrikeRange, strikeVisualColor);
+        Vector3 halfExtents = new Vector3(hitboxRadius, 1.2f, Mathf.Max(0.1f, dashStrikeRange * 0.5f));
+        Collider[] hits = Physics.OverlapBox(
+            origin + direction * dashStrikeRange * 0.5f,
+            halfExtents,
+            Quaternion.LookRotation(direction, Vector3.up),
+            ~0,
+            QueryTriggerInteraction.Ignore);
+        hitTargets.Clear();
         bool landed = false;
-        foreach (Collider hit in Physics.OverlapSphere(transform.position + transform.forward * dashStrikeRange * 0.5f, dashStrikeRange * 0.5f))
+        foreach (Collider hit in hits)
         {
             EnemyTarget enemy = hit.GetComponentInParent<EnemyTarget>();
-            if (enemy == null) continue;
-            Vector3 knockback = (enemy.transform.position - transform.position).normalized;
+            if (enemy == null || !hitTargets.Add(enemy)) continue;
+            Vector3 knockback = enemy.transform.position - origin;
             ApplyDamage(enemy, dashStrikeDamage * stats.damageMultiplier, knockback, 12f, 0.35f);
             landed = true;
         }
@@ -167,17 +194,31 @@ public class PlayerCombat : MonoBehaviour
     {
         if (shockwaveTimer > 0f) return;
         shockwaveTimer = shockwaveCooldown;
-        TriggerRingVisual();
+        Vector3 aimDirection = GetHorizontalAimDirection(transform.position + Vector3.up);
+        motor.FaceCombatDirection(aimDirection);
+        motor.BeginCombatStance(0.35f);
+        TriggerRingVisual(shockwaveRadius, shockwaveColor);
+        hitTargets.Clear();
         bool landed = false;
-        foreach (Collider hit in Physics.OverlapSphere(transform.position, shockwaveRadius))
+        foreach (Collider hit in Physics.OverlapSphere(
+                     transform.position, shockwaveRadius, ~0, QueryTriggerInteraction.Ignore))
         {
             EnemyTarget enemy = hit.GetComponentInParent<EnemyTarget>();
-            if (enemy == null) continue;
-            Vector3 knockback = (enemy.transform.position - transform.position).normalized;
+            if (enemy == null || !hitTargets.Add(enemy)) continue;
+            Vector3 knockback = enemy.transform.position - transform.position;
             ApplyDamage(enemy, shockwaveDamage * stats.damageMultiplier, knockback, shockwaveKnockback, 0.45f);
             landed = true;
         }
         if (landed) TriggerGameFeel();
+    }
+
+    private Vector3 GetHorizontalAimDirection(Vector3 origin)
+    {
+        Vector3 direction = motor.GetAimDirection(origin);
+        Vector3 horizontalDirection = Vector3.ProjectOnPlane(direction, Vector3.up);
+        if (horizontalDirection.sqrMagnitude < 0.001f)
+            horizontalDirection = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
+        return horizontalDirection.sqrMagnitude > 0.001f ? horizontalDirection.normalized : Vector3.forward;
     }
 
     private void ApplyDamage(EnemyTarget enemy, float damage, Vector3 knockback, float knockbackSpeed, float staggerDuration)
@@ -203,17 +244,21 @@ public class PlayerCombat : MonoBehaviour
 
     private IEnumerator ShakeRoutine()
     {
-        if (cameraTransform == null) yield break;
+        if (combatCamera == null)
+        {
+            shakeRoutine = null;
+            yield break;
+        }
         float elapsed = 0f;
         while (elapsed < shakeDuration)
         {
             elapsed += Time.unscaledDeltaTime;
             Vector3 offset = Random.insideUnitSphere * shakeMagnitude;
             offset.z = 0f;
-            cameraTransform.localPosition = cameraBaseLocalPosition + offset;
+            combatCamera.SetCombatPunchOffset(offset);
             yield return null;
         }
-        cameraTransform.localPosition = cameraBaseLocalPosition;
+        combatCamera.SetCombatPunchOffset(Vector3.zero);
         shakeRoutine = null;
     }
 
@@ -275,7 +320,7 @@ public class PlayerCombat : MonoBehaviour
         strikeArc.endColor = strikeVisualColor;
     }
 
-    private void TriggerRingVisual()
+    private void TriggerRingVisual(float radius, Color color)
     {
         if (ring == null) return;
         ringRemaining = 0.35f;
@@ -284,11 +329,11 @@ public class PlayerCombat : MonoBehaviour
         for (int i = 0; i < 33; i++)
         {
             float angle = i / 32f * Mathf.PI * 2f;
-            points[i] = new Vector3(Mathf.Cos(angle) * shockwaveRadius, 0.1f, Mathf.Sin(angle) * shockwaveRadius);
+            points[i] = new Vector3(Mathf.Cos(angle) * radius, 0.1f, Mathf.Sin(angle) * radius);
         }
         ring.SetPositions(points);
-        ring.startColor = shockwaveColor;
-        ring.endColor = shockwaveColor;
+        ring.startColor = color;
+        ring.endColor = color;
     }
 
     private void OnDestroy()
@@ -308,7 +353,7 @@ public class PlayerCombat : MonoBehaviour
             StopCoroutine(shakeRoutine);
             shakeRoutine = null;
         }
-        if (cameraTransform != null)
-            cameraTransform.localPosition = cameraBaseLocalPosition;
+        if (combatCamera != null)
+            combatCamera.SetCombatPunchOffset(Vector3.zero);
     }
 }
