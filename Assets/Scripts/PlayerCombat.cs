@@ -46,6 +46,11 @@ public class PlayerCombat : MonoBehaviour
     [SerializeField, Min(0f)] private float throwKnockback = 15f;
     [SerializeField, Min(0f)] private float throwStagger = 0.45f;
 
+    [Header("Weapon Test Cycler")]
+    [SerializeField] private Transform weaponSocket;
+    [SerializeField] private GameObject[] testWeaponModels;
+    [SerializeField, Min(0.1f)] private float weaponDisplayLength = 0.85f;
+
     [Header("Feedback")]
     [SerializeField] private float hitstopDuration = 0.045f;
     [SerializeField] private float shakeDuration = 0.1f;
@@ -84,6 +89,9 @@ public class PlayerCombat : MonoBehaviour
     private readonly RaycastHit[] projectileHits = new RaycastHit[32];
     private readonly List<KineticSlug> kineticSlugs = new List<KineticSlug>();
     private readonly HashSet<EnemyTarget> hitTargets = new HashSet<EnemyTarget>();
+    private GameObject activeTestWeapon;
+    private Transform activeMuzzlePoint;
+    private int activeWeaponIndex = -1;
 
     public float DashStrikeCooldownRemaining => Mathf.Max(0f, dashStrikeTimer);
     public float ShockwaveCooldownRemaining => Mathf.Max(0f, shockwaveTimer);
@@ -97,6 +105,7 @@ public class PlayerCombat : MonoBehaviour
     public Vector3 AimPoint => motor != null ? motor.AimPoint : transform.position + transform.forward * attackRange;
     public Vector3 AimDirection => motor != null ? motor.AimDirection : transform.forward;
     public bool IsCombatStanceActive => motor != null && motor.IsCombatStanceActive;
+    public string EquippedTestWeaponName { get; private set; } = "None";
 
     public void NotifyThrownImpact()
     {
@@ -113,6 +122,7 @@ public class PlayerCombat : MonoBehaviour
             combatCamera = Camera.main.GetComponent<ThirdPersonCamera>();
         if (combatCamera == null)
             combatCamera = FindAnyObjectByType<ThirdPersonCamera>();
+        InitializeWeaponTestCycler();
     }
 
     private void Update()
@@ -162,6 +172,26 @@ public class PlayerCombat : MonoBehaviour
         bool grabPressed = (keyboard != null && keyboard.fKey.wasPressedThisFrame) ||
                            (mouse != null && mouse.middleButton.wasPressedThisFrame);
         bool throwPressed = keyboard != null && keyboard.gKey.wasPressedThisFrame;
+
+        if (keyboard != null)
+        {
+            if (keyboard.tabKey.wasPressedThisFrame)
+                CycleTestWeapon(1);
+            else if (keyboard.digit1Key.wasPressedThisFrame)
+                EquipTestWeapon(0);
+            else if (keyboard.digit2Key.wasPressedThisFrame)
+                EquipTestWeapon(1);
+            else if (keyboard.digit3Key.wasPressedThisFrame)
+                EquipTestWeapon(2);
+            else if (keyboard.digit4Key.wasPressedThisFrame)
+                EquipTestWeapon(3);
+            else if (keyboard.digit5Key.wasPressedThisFrame)
+                EquipTestWeapon(4);
+            else if (keyboard.digit6Key.wasPressedThisFrame)
+                EquipTestWeapon(5);
+            else if (keyboard.digit7Key.wasPressedThisFrame)
+                EquipTestWeapon(6);
+        }
 
         if (primaryPressed)
             attackBuffered = true;
@@ -344,11 +374,13 @@ public class PlayerCombat : MonoBehaviour
 
     private void FireKineticSlug()
     {
-        Vector3 origin = transform.position + Vector3.up;
+        Vector3 origin = activeMuzzlePoint != null
+            ? activeMuzzlePoint.position
+            : transform.position + Vector3.up;
         Vector3 direction = GetAimDirection(origin);
         GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Sphere);
         visual.name = "Kinetic Runic Slug";
-        visual.transform.position = origin + direction * 0.65f;
+        visual.transform.position = origin + direction * 0.08f;
         visual.transform.localScale = Vector3.one * 0.28f;
 
         SphereCollider sphere = visual.GetComponent<SphereCollider>();
@@ -374,6 +406,84 @@ public class PlayerCombat : MonoBehaviour
         kineticSlugs.Add(new KineticSlug(visual, direction, slugLifetime));
         throwCooldownRemaining = throwCooldown;
         motor.BeginCombatStance(0.25f);
+    }
+
+    private void InitializeWeaponTestCycler()
+    {
+        if (weaponSocket == null)
+        {
+            Debug.LogError("PlayerCombat requires a WeaponSocket transform for the weapon test cycler.", this);
+            return;
+        }
+
+        if (testWeaponModels == null || testWeaponModels.Length != 7)
+        {
+            Debug.LogError("Assign all seven GunPack FBX models to PlayerCombat.testWeaponModels.", this);
+            return;
+        }
+
+        List<string> missingModels = new List<string>();
+        string[] weaponNames =
+        {
+            "Pistol",
+            "LongPistol",
+            "LongPistol_small",
+            "Rifle",
+            "Sniper rifle",
+            "Ray Gun",
+            "Lightning Gun"
+        };
+        for (int i = 0; i < testWeaponModels.Length; i++)
+            if (testWeaponModels[i] == null)
+                missingModels.Add(weaponNames[i]);
+
+        if (missingModels.Count > 0)
+        {
+            Debug.LogError(
+                $"PlayerCombat is missing weapon model references: {string.Join(", ", missingModels)}.",
+                this);
+            return;
+        }
+
+        EquipTestWeapon(3);
+    }
+
+    private void CycleTestWeapon(int direction)
+    {
+        if (testWeaponModels == null || testWeaponModels.Length == 0) return;
+        int startIndex = activeWeaponIndex < 0 ? 0 : activeWeaponIndex;
+        for (int offset = 1; offset <= testWeaponModels.Length; offset++)
+        {
+            int candidate = (startIndex + direction * offset) % testWeaponModels.Length;
+            if (candidate < 0) candidate += testWeaponModels.Length;
+            if (testWeaponModels[candidate] != null)
+            {
+                EquipTestWeapon(candidate);
+                return;
+            }
+        }
+    }
+
+    private void EquipTestWeapon(int index)
+    {
+        if (testWeaponModels == null || index < 0 || index >= testWeaponModels.Length ||
+            testWeaponModels[index] == null || weaponSocket == null)
+            return;
+
+        if (activeTestWeapon != null)
+            Destroy(activeTestWeapon);
+
+        activeTestWeapon = GunPackWeaponUtility.InstantiateWeapon(
+            testWeaponModels[index],
+            weaponSocket,
+            weaponDisplayLength,
+            out activeMuzzlePoint,
+            this);
+        if (activeTestWeapon == null)
+            return;
+
+        activeWeaponIndex = index;
+        EquippedTestWeaponName = testWeaponModels[index].name;
     }
 
     private void UpdateKineticSlugs(float deltaTime)
@@ -731,5 +841,240 @@ public class PlayerCombat : MonoBehaviour
             if (kineticSlugs[i].Visual != null)
                 Destroy(kineticSlugs[i].Visual);
         kineticSlugs.Clear();
+    }
+}
+
+internal static class GunPackWeaponUtility
+{
+    private const string UrpLitShaderName = "Universal Render Pipeline/Lit";
+    private static readonly Dictionary<Material, Material> urpMaterials =
+        new Dictionary<Material, Material>();
+    private static Material defaultUrpMaterial;
+    private static Shader urpLitShader;
+    private static bool shaderLookupAttempted;
+
+    public static GameObject InstantiateWeapon(
+        GameObject model,
+        Transform parent,
+        float displayLength,
+        out Transform muzzlePoint,
+        Object context)
+    {
+        muzzlePoint = null;
+        if (model == null || parent == null)
+            return null;
+
+        GameObject instance = Object.Instantiate(model, parent, false);
+        instance.name = model.name;
+        instance.transform.localPosition = Vector3.zero;
+        instance.transform.localRotation = Quaternion.identity;
+        instance.transform.localScale = Vector3.one;
+
+        if (!TryGetLocalBounds(instance.transform, out Bounds bounds))
+        {
+            Debug.LogError($"Gun model '{model.name}' contains no renderer bounds.", context);
+            Object.Destroy(instance);
+            return null;
+        }
+
+        Vector3 size = bounds.size;
+        int longAxisIndex = size.x >= size.y && size.x >= size.z
+            ? 0
+            : size.y >= size.z ? 1 : 2;
+        float longAxisLength = GetComponent(size, longAxisIndex);
+        if (longAxisLength <= 0.001f)
+        {
+            Debug.LogError($"Gun model '{model.name}' has invalid mesh dimensions.", context);
+            Object.Destroy(instance);
+            return null;
+        }
+
+        Vector3 longAxis = GetAxis(longAxisIndex);
+        float negativeReach = Mathf.Abs(GetComponent(bounds.min, longAxisIndex));
+        float positiveReach = Mathf.Abs(GetComponent(bounds.max, longAxisIndex));
+        Vector3 muzzleDirection = longAxis * (negativeReach > positiveReach ? -1f : 1f);
+        Quaternion alignment = Quaternion.FromToRotation(muzzleDirection, Vector3.forward);
+        instance.transform.localRotation = alignment;
+        instance.transform.localScale = Vector3.one * (Mathf.Max(0.1f, displayLength) / longAxisLength);
+
+        Bounds alignedBounds = RotateBounds(bounds, alignment);
+        Vector3 muzzlePosition = alignedBounds.center;
+        muzzlePosition.y = Mathf.Lerp(alignedBounds.min.y, alignedBounds.max.y, 0.58f);
+        muzzlePosition.z = alignedBounds.max.z;
+        GameObject muzzleObject = new GameObject("MuzzlePoint");
+        muzzlePoint = muzzleObject.transform;
+        muzzlePoint.SetParent(instance.transform, false);
+        muzzlePoint.localPosition = muzzlePosition;
+
+        ApplyUrpMaterials(instance, context);
+        return instance;
+    }
+
+    private static bool TryGetLocalBounds(Transform root, out Bounds localBounds)
+    {
+        Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
+        bool hasBounds = false;
+        localBounds = new Bounds(Vector3.zero, Vector3.zero);
+
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            MeshFilter meshFilter = renderers[i].GetComponent<MeshFilter>();
+            SkinnedMeshRenderer skinnedRenderer = renderers[i] as SkinnedMeshRenderer;
+            Bounds sourceBounds;
+            Matrix4x4 sourceToRoot;
+            if (meshFilter != null && meshFilter.sharedMesh != null)
+            {
+                sourceBounds = meshFilter.sharedMesh.bounds;
+                sourceToRoot = root.worldToLocalMatrix * meshFilter.transform.localToWorldMatrix;
+            }
+            else if (skinnedRenderer != null)
+            {
+                sourceBounds = skinnedRenderer.localBounds;
+                sourceToRoot = root.worldToLocalMatrix * skinnedRenderer.transform.localToWorldMatrix;
+            }
+            else
+            {
+                sourceBounds = renderers[i].bounds;
+                sourceToRoot = root.worldToLocalMatrix;
+            }
+
+            Vector3 extents = sourceBounds.extents;
+            for (int corner = 0; corner < 8; corner++)
+            {
+                Vector3 sourcePoint = sourceBounds.center + new Vector3(
+                    (corner & 1) == 0 ? -extents.x : extents.x,
+                    (corner & 2) == 0 ? -extents.y : extents.y,
+                    (corner & 4) == 0 ? -extents.z : extents.z);
+                Vector3 localPoint = sourceToRoot.MultiplyPoint3x4(sourcePoint);
+                if (!hasBounds)
+                {
+                    localBounds = new Bounds(localPoint, Vector3.zero);
+                    hasBounds = true;
+                }
+                else
+                {
+                    localBounds.Encapsulate(localPoint);
+                }
+            }
+        }
+
+        return hasBounds;
+    }
+
+    private static Bounds RotateBounds(Bounds bounds, Quaternion rotation)
+    {
+        Bounds rotatedBounds = new Bounds(rotation * bounds.center, Vector3.zero);
+        Vector3 extents = bounds.extents;
+        for (int corner = 0; corner < 8; corner++)
+        {
+            Vector3 point = bounds.center + new Vector3(
+                (corner & 1) == 0 ? -extents.x : extents.x,
+                (corner & 2) == 0 ? -extents.y : extents.y,
+                (corner & 4) == 0 ? -extents.z : extents.z);
+            rotatedBounds.Encapsulate(rotation * point);
+        }
+        return rotatedBounds;
+    }
+
+    private static void ApplyUrpMaterials(GameObject model, Object context)
+    {
+        if (!shaderLookupAttempted)
+        {
+            urpLitShader = Shader.Find(UrpLitShaderName);
+            shaderLookupAttempted = true;
+        }
+
+        if (urpLitShader == null)
+        {
+            Debug.LogError($"Could not find '{UrpLitShaderName}' for the GunPack models.", context);
+            return;
+        }
+
+        Renderer[] renderers = model.GetComponentsInChildren<Renderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            Material[] sourceMaterials = renderers[i].sharedMaterials;
+            if (sourceMaterials.Length == 0)
+                sourceMaterials = new Material[1];
+
+            Material[] convertedMaterials = new Material[sourceMaterials.Length];
+            for (int materialIndex = 0; materialIndex < sourceMaterials.Length; materialIndex++)
+                convertedMaterials[materialIndex] = GetUrpMaterial(sourceMaterials[materialIndex]);
+
+            renderers[i].sharedMaterials = convertedMaterials;
+        }
+    }
+
+    private static Material GetUrpMaterial(Material source)
+    {
+        if (source == null && defaultUrpMaterial != null)
+            return defaultUrpMaterial;
+        if (source != null && urpMaterials.TryGetValue(source, out Material cached) && cached != null)
+            return cached;
+
+        Color baseColor = new Color(0.24f, 0.28f, 0.32f, 1f);
+        Color emissionColor = new Color(0.015f, 0.04f, 0.055f, 1f);
+        float metallic = 0.62f;
+        float smoothness = 0.64f;
+        if (source != null)
+        {
+            if (source.HasProperty("_BaseColor"))
+                baseColor = source.GetColor("_BaseColor");
+            else if (source.HasProperty("_Color"))
+                baseColor = source.GetColor("_Color");
+            if (source.HasProperty("_EmissionColor"))
+                emissionColor = source.GetColor("_EmissionColor");
+            if (source.HasProperty("_Metallic"))
+                metallic = source.GetFloat("_Metallic");
+            if (source.HasProperty("_Smoothness"))
+                smoothness = source.GetFloat("_Smoothness");
+        }
+
+        Material converted = new Material(urpLitShader)
+        {
+            name = source != null ? source.name + " (URP Lit)" : "GunPack Default (URP Lit)",
+            hideFlags = HideFlags.DontSave
+        };
+        converted.SetColor("_BaseColor", baseColor);
+        converted.SetFloat("_Metallic", Mathf.Clamp01(metallic));
+        converted.SetFloat("_Smoothness", Mathf.Clamp01(smoothness));
+        converted.SetColor("_EmissionColor", emissionColor);
+        converted.EnableKeyword("_EMISSION");
+
+        if (source != null)
+        {
+            if (source.HasProperty("_BaseMap") && converted.HasProperty("_BaseMap"))
+            {
+                converted.SetTexture("_BaseMap", source.GetTexture("_BaseMap"));
+                converted.SetTextureScale("_BaseMap", source.GetTextureScale("_BaseMap"));
+                converted.SetTextureOffset("_BaseMap", source.GetTextureOffset("_BaseMap"));
+            }
+            else if (source.HasProperty("_MainTex") && converted.HasProperty("_BaseMap"))
+            {
+                converted.SetTexture("_BaseMap", source.GetTexture("_MainTex"));
+                converted.SetTextureScale("_BaseMap", source.GetTextureScale("_MainTex"));
+                converted.SetTextureOffset("_BaseMap", source.GetTextureOffset("_MainTex"));
+            }
+        }
+
+        if (source == null)
+            defaultUrpMaterial = converted;
+        else
+            urpMaterials[source] = converted;
+        return converted;
+    }
+
+    private static Vector3 GetAxis(int axisIndex)
+    {
+        if (axisIndex == 0) return Vector3.right;
+        if (axisIndex == 1) return Vector3.up;
+        return Vector3.forward;
+    }
+
+    private static float GetComponent(Vector3 value, int axisIndex)
+    {
+        if (axisIndex == 0) return value.x;
+        if (axisIndex == 1) return value.y;
+        return value.z;
     }
 }

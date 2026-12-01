@@ -64,7 +64,7 @@ public class PlunderHud : MonoBehaviour
     private void DrawRunMenu()
     {
         float width = 430f;
-        float height = menuPage == MenuPage.Controls ? 410f : 340f;
+        float height = menuPage == MenuPage.Controls ? 435f : 340f;
         Rect panel = new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f, width, height);
         GUI.Box(panel, "KHORT'KHAAN");
         GUI.Label(new Rect(panel.x + 24f, panel.y + 42f, width - 48f, 30f),
@@ -124,6 +124,7 @@ public class PlunderHud : MonoBehaviour
                 "Grab: F / Middle Mouse",
                 "Throw held target: F / Middle Mouse / G",
                 "Fire kinetic slug: G",
+                "Weapon test: 1-7 equip / Tab cycle",
                 "Cursor lock: Escape"
             };
             for (int i = 0; i < controls.Length; i++)
@@ -136,7 +137,7 @@ public class PlunderHud : MonoBehaviour
 
     private void DrawTelemetry()
     {
-        GUI.Box(new Rect(14f, 14f, 350f, 278f), "KHORT'KHAAN // RUN TELEMETRY");
+        GUI.Box(new Rect(14f, 14f, 350f, 302f), "KHORT'KHAAN // RUN TELEMETRY");
         GUI.Label(new Rect(24f, 38f, 320f, 22f), $"HP: {_stats.currentHealth:0} / {_stats.maxHealth:0}");
         DrawHealthBar(new Rect(24f, 60f, 320f, 12f));
         GUI.Label(new Rect(24f, 80f, 320f, 22f), $"Kills (Plundered): {_stats.Kills}");
@@ -159,6 +160,8 @@ public class PlunderHud : MonoBehaviour
         GUI.Label(new Rect(24f, 234f, 320f, 22f), $"RUN TIMER: {timer}");
         GUI.Label(new Rect(24f, 256f, 320f, 22f),
             $"5-MIN TIER: {(_director != null ? _director.EscalationTier : 0)}  |  DIFFICULTY: {(_director != null ? _director.DifficultyTier : 0)}");
+        string weaponName = _combat != null ? _combat.EquippedTestWeaponName : "Unavailable";
+        GUI.Label(new Rect(24f, 278f, 320f, 22f), $"TEST WEAPON: {weaponName}  |  1-7 / TAB");
     }
 
     private void DrawHealthBar(Rect rect)

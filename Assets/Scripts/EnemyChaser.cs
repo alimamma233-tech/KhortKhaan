@@ -54,6 +54,9 @@ public class EnemyChaser : MonoBehaviour
     [SerializeField, Min(0.01f)] private float projectileRadius = 0.16f;
     [SerializeField, Min(0f)] private float projectileKnockback = 4f;
     [SerializeField] private Color shotTelegraphColor = new Color(0.4f, 0.2f, 1f, 1f);
+    [SerializeField] private GameObject rangedWeaponModel;
+    [SerializeField] private Transform rangedWeaponSocket;
+    [SerializeField, Min(0.1f)] private float rangedWeaponDisplayLength = 0.85f;
 
     [Header("Enemy Gravity and Jump")]
     [SerializeField, Min(0.1f)] private float gravityAcceleration = 22f;
@@ -63,6 +66,7 @@ public class EnemyChaser : MonoBehaviour
     private static Transform playerTransform;
     private static PlayerStats playerStats;
     private static bool missingPlayerWarningLogged;
+    private static bool missingWeaponWarningLogged;
     private static Material warningMaterial;
     private static int warningMaterialUsers;
 
@@ -83,6 +87,7 @@ public class EnemyChaser : MonoBehaviour
     private bool isGrounded;
     private Collider bodyCollider;
     private GameObject warningVisuals;
+    private Transform rangedWeaponMuzzlePoint;
     private LineRenderer warningLine;
     private LineRenderer warningRing;
     private bool ownsWarningMaterialReference;
@@ -110,6 +115,8 @@ public class EnemyChaser : MonoBehaviour
         bodyCollider = GetComponent<Collider>();
         baseScale = transform.localScale;
         CreateWarningIndicators();
+        if (behaviorMode == BehaviorMode.RangedShooter)
+            CreateRangedWeapon();
     }
 
     private void Start()
@@ -367,7 +374,9 @@ public class EnemyChaser : MonoBehaviour
         if (distance >= preferredMinRange && distance <= preferredMaxRange &&
             attackCooldownRemaining <= 0f)
         {
-            Vector3 muzzle = transform.position + Vector3.up * 0.45f;
+            Vector3 muzzle = rangedWeaponMuzzlePoint != null
+                ? rangedWeaponMuzzlePoint.position
+                : transform.position + Vector3.up * 0.45f;
             Vector3 aimPoint = playerTransform.position + Vector3.up * 0.45f;
             lockedShotDirection = (aimPoint - muzzle).sqrMagnitude > 0.001f
                 ? (aimPoint - muzzle).normalized
@@ -404,7 +413,9 @@ public class EnemyChaser : MonoBehaviour
     {
         if (direction.sqrMagnitude < 0.001f) return;
 
-        Vector3 muzzle = transform.position + Vector3.up * 0.45f + direction.normalized * 0.55f;
+        Vector3 muzzle = rangedWeaponMuzzlePoint != null
+            ? rangedWeaponMuzzlePoint.position
+            : transform.position + Vector3.up * 0.45f + direction.normalized * 0.55f;
         GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Sphere);
         visual.name = "Enemy Runic Projectile";
         visual.transform.position = muzzle;
@@ -428,6 +439,34 @@ public class EnemyChaser : MonoBehaviour
             new Color(0.18f, 0.8f, 1f, 1f),
             trail);
         projectiles.Add(projectile);
+    }
+
+    private void CreateRangedWeapon()
+    {
+        if (rangedWeaponModel == null)
+        {
+            if (!missingWeaponWarningLogged)
+            {
+                Debug.LogError("RangedShooter requires a Rifle FBX model reference.", this);
+                missingWeaponWarningLogged = true;
+            }
+            return;
+        }
+
+        if (rangedWeaponSocket == null)
+        {
+            GameObject socketObject = new GameObject("WeaponSocket");
+            rangedWeaponSocket = socketObject.transform;
+            rangedWeaponSocket.SetParent(transform, false);
+            rangedWeaponSocket.localPosition = new Vector3(0f, 0.2f, 0.45f);
+        }
+
+        GunPackWeaponUtility.InstantiateWeapon(
+            rangedWeaponModel,
+            rangedWeaponSocket,
+            rangedWeaponDisplayLength,
+            out rangedWeaponMuzzlePoint,
+            this);
     }
 
     private void OnDisable()
@@ -553,14 +592,15 @@ public class EnemyChaser : MonoBehaviour
             ownsWarningMaterialReference = true;
         }
 
-        warningLine = warningVisuals.AddComponent<LineRenderer>();
-        ConfigureWarningLine(warningLine, 2, false);
-        warningRing = warningVisuals.AddComponent<LineRenderer>();
-        ConfigureWarningLine(warningRing, 32, true);
+        warningLine = CreateWarningLine("Attack Warning Line", 2, false);
+        warningRing = CreateWarningLine("Attack Warning Ring", 32, true);
     }
 
-    private void ConfigureWarningLine(LineRenderer line, int pointCount, bool loop)
+    private LineRenderer CreateWarningLine(string objectName, int pointCount, bool loop)
     {
+        GameObject lineObject = new GameObject(objectName);
+        lineObject.transform.SetParent(warningVisuals.transform, false);
+        LineRenderer line = lineObject.AddComponent<LineRenderer>();
         line.useWorldSpace = true;
         line.loop = loop;
         line.positionCount = pointCount;
@@ -572,6 +612,7 @@ public class EnemyChaser : MonoBehaviour
         line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         line.receiveShadows = false;
         line.enabled = false;
+        return line;
     }
 
     private void UpdateWarningIndicators()
