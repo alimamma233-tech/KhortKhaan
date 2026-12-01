@@ -17,12 +17,10 @@ public class EnemyTarget : MonoBehaviour
     [SerializeField, Min(0.1f)] private float grabResistance = 1f;
 
     [Header("Damage Feedback")]
-    [SerializeField, Min(0.01f)] private float damageFlashDuration = 0.2f;
+    [SerializeField, Min(0.01f)] private float damageFlashDuration = 0.1f;
 
     private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     private static readonly int ColorId = Shader.PropertyToID("_Color");
-    private static readonly Color DamageCrimson = new Color(0.8f, 0.02f, 0.08f, 1f);
-
     private float _hp;
     private bool _dead;
     private float _flashDuration;
@@ -46,12 +44,14 @@ public class EnemyTarget : MonoBehaviour
     private PlayerStats throwerStats;
     private PlayerCombat throwerCombat;
     private float throwSpeed;
-    private float throwRemaining;
     private float throwDamage;
     private float throwImpactRadius;
     private float throwKnockback;
     private float throwStagger;
-    private readonly RaycastHit[] throwHits = new RaycastHit[24];
+    private Rigidbody throwBody;
+    private Collider[] throwerColliders;
+    private Collider[] ownColliders;
+    private bool throwImpactResolved;
 
     private static readonly Color GrabTint = new Color(0.2f, 0.85f, 1f, 1f);
     private static readonly Color ThrownTint = new Color(1f, 0.72f, 0.25f, 1f);
@@ -62,6 +62,7 @@ public class EnemyTarget : MonoBehaviour
     private void Awake()
     {
         _hp = maxHp;
+        throwBody = GetComponent<Rigidbody>();
         CacheRendererColors();
     }
 
@@ -69,11 +70,10 @@ public class EnemyTarget : MonoBehaviour
     {
         if (isThrown)
         {
-            UpdateThrown();
-            if (isThrown) return;
+            if (transform.position.y < -50f)
+                FinishThrow();
         }
-
-        if (isGrabbed)
+        else if (isGrabbed)
             UpdateGrabbed();
         else if (knockbackVelocity.sqrMagnitude > 0.001f)
         {
@@ -88,9 +88,7 @@ public class EnemyTarget : MonoBehaviour
         _flashElapsed += Time.unscaledDeltaTime;
         _flashRemaining = Mathf.Max(0f, _flashDuration - _flashElapsed);
 
-        float pulse = Mathf.PingPong(_flashElapsed * 14f, 1f);
-        Color flashColor = Color.Lerp(Color.white, DamageCrimson, pulse);
-        ApplyTint(flashColor, _flashRemaining / _flashDuration);
+        ApplyTint(Color.white, _flashRemaining / _flashDuration);
 
         if (_flashRemaining <= 0f)
             ApplyTint(Color.white, 0f);
@@ -200,8 +198,18 @@ public class EnemyTarget : MonoBehaviour
         throwerStats = attackerStats;
         thrower = attacker;
         throwerCombat = attacker != null ? attacker.GetComponent<PlayerCombat>() : null;
-        throwRemaining = 1.5f;
+        throwImpactResolved = false;
         staggerRemaining = 0f;
+        IgnoreThrowerCollisions(true);
+        if (throwBody == null)
+            throwBody = gameObject.AddComponent<Rigidbody>();
+        throwBody.isKinematic = false;
+        throwBody.useGravity = true;
+        throwBody.mass = Mathf.Max(1f, grabResistance * 2f);
+        throwBody.interpolation = RigidbodyInterpolation.Interpolate;
+        throwBody.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        throwBody.linearVelocity = throwDirection * throwSpeed + Vector3.up * 2f;
+        throwBody.angularVelocity = Vector3.Cross(throwDirection, Vector3.up) * 2.5f;
         ApplyTint(ThrownTint, 0.65f);
     }
 
@@ -224,51 +232,64 @@ public class EnemyTarget : MonoBehaviour
         }
     }
 
-    private void UpdateThrown()
+    private void OnCollisionEnter(Collision collision)
     {
-        float step = throwSpeed * Time.deltaTime;
-        throwRemaining -= Time.deltaTime;
-        if (step <= 0f)
+        if (!isThrown || collision == null)
+            return;
+
+        if (!throwImpactResolved)
         {
-            if (throwRemaining <= 0f) FinishThrow();
+            throwImpactResolved = true;
+            DetonateThrow(collision.collider);
+        }
+
+        bool grounded = false;
+        Vector3 normal = Vector3.up;
+        for (int i = 0; i < collision.contactCount; i++)
+        {
+            ContactPoint contact = collision.GetContact(i);
+            if (contact.normal.y > normal.y || i == 0)
+                normal = contact.normal;
+            if (contact.normal.y > 0.55f)
+                grounded = true;
+        }
+
+        if (grounded)
+        {
+            FinishThrow();
             return;
         }
 
-        Vector3 origin = transform.position + Vector3.up * 0.35f;
-        int hitCount = Physics.SphereCastNonAlloc(
-            origin,
-            0.3f,
-            throwDirection,
-            throwHits,
-            step,
-            ~0,
-            QueryTriggerInteraction.Ignore);
-        int nearestIndex = -1;
-        float nearestDistance = step;
-        for (int i = 0; i < hitCount; i++)
+        if (throwBody != null)
+            throwBody.linearVelocity = Vector3.ProjectOnPlane(throwBody.linearVelocity, normal) * 0.35f;
+    }
+
+    private void IgnoreThrowerCollisions(bool ignore)
+    {
+        if (thrower == null)
         {
-            Transform hitTransform = throwHits[i].transform;
-            if (hitTransform == null || hitTransform == transform || hitTransform.IsChildOf(transform) ||
-                (thrower != null && (hitTransform == thrower || hitTransform.IsChildOf(thrower))))
-                continue;
-            if (throwHits[i].distance < nearestDistance)
+            if (!ignore)
+                throwerColliders = null;
+            return;
+        }
+
+        if (ownColliders == null)
+            ownColliders = GetComponentsInChildren<Collider>(true);
+        if (ignore || throwerColliders == null)
+            throwerColliders = thrower.GetComponentsInChildren<Collider>(true);
+
+        foreach (Collider ownCollider in ownColliders)
+        {
+            if (ownCollider == null) continue;
+            foreach (Collider attackerCollider in throwerColliders)
             {
-                nearestDistance = throwHits[i].distance;
-                nearestIndex = i;
+                if (attackerCollider != null)
+                    Physics.IgnoreCollision(ownCollider, attackerCollider, ignore);
             }
         }
 
-        if (nearestIndex >= 0)
-        {
-            transform.position += throwDirection * Mathf.Max(0f, nearestDistance - 0.05f);
-            DetonateThrow(throwHits[nearestIndex].collider);
-            FinishThrow();
-            return;
-        }
-
-        transform.position += throwDirection * step;
-        if (throwRemaining <= 0f)
-            FinishThrow();
+        if (!ignore)
+            throwerColliders = null;
     }
 
     private void DetonateThrow(Collider directHit)
@@ -320,6 +341,14 @@ public class EnemyTarget : MonoBehaviour
     private void FinishThrow()
     {
         isThrown = false;
+        if (throwBody != null)
+        {
+            throwBody.linearVelocity = Vector3.zero;
+            throwBody.angularVelocity = Vector3.zero;
+            throwBody.useGravity = false;
+            throwBody.isKinematic = true;
+        }
+        IgnoreThrowerCollisions(false);
         thrower = null;
         throwerStats = null;
         throwerCombat = null;

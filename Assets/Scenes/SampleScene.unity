@@ -253,6 +253,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::PlayerMotor
   baseMoveSpeed: 8
   gravity: -24
+  jumpHeight: 1.6
   moveReference: {fileID: 330585546}
   combatTurnSpeed: 1080
   fallbackAimDistance: 50
@@ -302,6 +303,7 @@ MonoBehaviour:
   - 5000
   milestoneDamageBonus: 0.15
   milestoneSpeedBonus: 0.08
+  killsPerLevel: 10
 --- !u!114 &262834699
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -879,6 +881,9 @@ MonoBehaviour:
   baseCoefficient: 1
   timeCoefficientPerMinute: 0.5
   killCoefficientPerKill: 0.025
+  levelCoefficientPerLevel: 0.2
+  coefficientPerFiveMinuteTier: 1.5
+  escalationAlertDuration: 4
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

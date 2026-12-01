@@ -18,15 +18,19 @@ public class ArenaSpawner : MonoBehaviour
 
     private float _timer;
     private float credits;
+    private PlayerStats playerStats;
 
     private void Start()
     {
         credits = Mathf.Max(0f, startingCredits);
+        playerStats = FindAnyObjectByType<PlayerStats>();
         if (director == null) director = FindAnyObjectByType<DifficultyDirector>();
     }
 
     private void Update()
     {
+        if (playerStats != null && !playerStats.IsRunActive) return;
+
         float coefficient = director != null ? director.DifficultyCoefficient : 1f;
         credits += creditPerSecond * Mathf.Max(1f, coefficient) * Time.deltaTime;
         if (swarmerPrefab == null && dronePrefab == null && brutePrefab == null &&
@@ -76,7 +80,9 @@ public class ArenaSpawner : MonoBehaviour
         float droneWeight = dronePrefab != null ? Mathf.Clamp(coefficient * 12f, 12f, 42f) : 0f;
         float bruteWeight = brutePrefab != null ? Mathf.Clamp((coefficient - 2f) * 18f, 0f, 28f) : 0f;
         float chargerWeight = chargerPrefab != null ? Mathf.Clamp((coefficient - 1.6f) * 12f, 0f, 30f) : 0f;
-        float shooterWeight = shooterPrefab != null ? Mathf.Clamp((coefficient - 1.6f) * 10f, 0f, 26f) : 0f;
+        float shooterWeight = shooterPrefab != null
+            ? Mathf.Clamp(20f + (coefficient - 1f) * 8f, 20f, 36f)
+            : 0f;
         float totalWeight = swarmerWeight + droneWeight + bruteWeight + chargerWeight + shooterWeight;
         if (totalWeight <= 0f)
             return chargerPrefab ?? shooterPrefab ?? brutePrefab ?? dronePrefab ?? swarmerPrefab;

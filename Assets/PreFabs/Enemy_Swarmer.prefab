@@ -42,7 +42,7 @@ MonoBehaviour:
   flatDamageRewardOnKill: 1
   speedMultiplierRewardOnKill: 0.02
   maxHpRewardOnKill: 3
-  damageFlashDuration: 0.16
+  damageFlashDuration: 0.1
   dropPlunderOrb: 0
   plunderDropPrefab: {fileID: 0}
 --- !u!114 &510000007

@@ -11,6 +11,7 @@ public class PlayerMotor : MonoBehaviour
     [Header("Movement")]
     [SerializeField] private float baseMoveSpeed = 6f;
     [SerializeField] private float gravity = -25f;
+    [SerializeField, Min(0.1f)] private float jumpHeight = 1.6f;
     [Tooltip("Optional. Assign the camera to move relative to its yaw; leave empty for world-space axes.")]
     [SerializeField] private Transform moveReference;
     [SerializeField, Min(0f)] private float combatTurnSpeed = 1080f;
@@ -60,6 +61,14 @@ public class PlayerMotor : MonoBehaviour
 
     private void Update()
     {
+        if (stats != null && !stats.IsRunActive)
+        {
+            externalImpulse = Vector3.zero;
+            dashEndTime = 0f;
+            verticalVelocity = 0f;
+            return;
+        }
+
         combatStanceRemaining = Mathf.Max(0f, combatStanceRemaining - Time.unscaledDeltaTime);
         dashCooldownRemaining = Mathf.Max(0f, dashCooldownRemaining - Time.unscaledDeltaTime);
         Vector3 moveDirection = ReadMoveDirection();
@@ -69,6 +78,16 @@ public class PlayerMotor : MonoBehaviour
         TryStartDash(moveDirection);
         if (IsCombatStanceActive)
             RotateTowardAim(Time.deltaTime);
+
+        Keyboard keyboard = Keyboard.current;
+        bool jumpPressed = keyboard != null && keyboard.spaceKey.wasPressedThisFrame;
+        bool grounded = controller.isGrounded;
+        if (jumpPressed && grounded)
+            verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
+        else if (grounded && verticalVelocity < 0f)
+            verticalVelocity = -2f;
+        else
+            verticalVelocity += gravity * Time.deltaTime;
 
         Vector3 horizontal;
         if (Time.time < dashEndTime)
@@ -81,11 +100,6 @@ public class PlayerMotor : MonoBehaviour
             horizontal += externalImpulse;
             externalImpulse = Vector3.Lerp(externalImpulse, Vector3.zero, 1f - Mathf.Exp(-externalImpulseDecay * Time.deltaTime));
         }
-
-        if (controller.isGrounded && verticalVelocity < 0f)
-            verticalVelocity = -2f;
-        else
-            verticalVelocity += gravity * Time.deltaTime;
 
         Vector3 velocity = horizontal;
         velocity.y = verticalVelocity;

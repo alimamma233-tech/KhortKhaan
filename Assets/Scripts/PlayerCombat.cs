@@ -138,6 +138,12 @@ public class PlayerCombat : MonoBehaviour
         if (strikeArc != null) strikeArc.enabled = visualRemaining > 0f;
         if (ring != null) ring.enabled = ringRemaining > 0f;
 
+        if (stats != null && !stats.IsRunActive)
+        {
+            attackBuffered = false;
+            return;
+        }
+
         UpdateKineticSlugs(Time.deltaTime);
         UpdateGrabTarget();
         UpdateGrabTether();

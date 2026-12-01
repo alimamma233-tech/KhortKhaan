@@ -45,7 +45,7 @@ MonoBehaviour:
   dropPlunderOrb: 0
   plunderDropPrefab: {fileID: 0}
   grabResistance: 0.85
-  damageFlashDuration: 0.2
+  damageFlashDuration: 0.1
 --- !u!114 &710000007
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -59,7 +59,7 @@ MonoBehaviour:
   attackCooldown: 1.2
   firstAttackDelay: 1
   attackTelegraphDuration: 0.25
-  attackTelegraphColor: {r: 1, g: 0.12, b: 0.08, a: 1}
+  attackTelegraphColor: {r: 1, g: 0.72, b: 0.08, a: 1}
   chargeStartRange: 9
   chargeSpeed: 19
   chargeDistance: 11
@@ -67,15 +67,15 @@ MonoBehaviour:
   chargeDamage: 22
   chargeKnockback: 12
   chargeRecoveryDuration: 0.8
-  chargeTelegraphColor: {r: 1, g: 0.48, b: 0.08, a: 1}
-  preferredMinRange: 4.5
-  preferredMaxRange: 9
+  chargeTelegraphColor: {r: 1, g: 0.72, b: 0.08, a: 1}
+  preferredMinRange: 10
+  preferredMaxRange: 16
   rangedMoveSpeed: 3.2
   shotTelegraphDuration: 0.55
   shotCooldown: 2.2
   projectileDamage: 12
-  projectileSpeed: 17
+  projectileSpeed: 24
   projectileLifetime: 3
   projectileRadius: 0.16
   projectileKnockback: 4
-  shotTelegraphColor: {r: 0.2, g: 0.75, b: 1, a: 1}
+  shotTelegraphColor: {r: 0.4, g: 0.2, b: 1, a: 1}

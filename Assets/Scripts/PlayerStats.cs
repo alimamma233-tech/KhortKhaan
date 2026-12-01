@@ -20,12 +20,18 @@ public class PlayerStats : MonoBehaviour
     public int[] milestones = { 10, 25, 50, 100, 250, 500, 1000, 2000, 5000 };
     public float milestoneDamageBonus = 0.15f;
     public float milestoneSpeedBonus = 0.08f;
+    [SerializeField, Min(1)] private int killsPerLevel = 10;
 
     public int Kills { get; private set; }
+    public int Level => 1 + Kills / Mathf.Max(1, killsPerLevel);
+    public bool IsRunActive { get; private set; }
     private readonly HashSet<int> _triggeredMilestones = new HashSet<int>();
 
     public event Action<int, float, float> OnPlunderUpdated;
     public event Action<int> OnOverclockChanged;
+    public event Action<int> OnLevelChanged;
+    public event Action<float> OnDamageTaken;
+    public event Action OnRunStarted;
 
     [Header("Hunger Overclock")]
     [SerializeField] private float overclockDecayPerSecond = 0.25f;
@@ -37,6 +43,8 @@ public class PlayerStats : MonoBehaviour
 
     private void Update()
     {
+        if (!IsRunActive) return;
+
         runTimer += Time.deltaTime;
         if (HungerOverclockStacks > 0)
         {
@@ -63,6 +71,7 @@ public class PlayerStats : MonoBehaviour
 
     public void RegisterKill(int bonusFlatDamage = 0, float bonusSpeedMult = 0f, float bonusMaxHp = 0f)
     {
+        int previousLevel = Level;
         Kills++;
         AddOverclockStack();
 
@@ -98,7 +107,16 @@ public class PlayerStats : MonoBehaviour
             }
         }
 
+        if (Level != previousLevel)
+            OnLevelChanged?.Invoke(Level);
         OnPlunderUpdated?.Invoke(Kills, damageMultiplier, speedMultiplier);
+    }
+
+    public void StartRun()
+    {
+        if (IsRunActive) return;
+        IsRunActive = true;
+        OnRunStarted?.Invoke();
     }
 
     public void ApplyHarvestDrop(PlunderPickup.DropType dropType, float bonusMaxHp, float bonusSpeedMult, float bonusDamageMult)
@@ -130,7 +148,11 @@ public class PlayerStats : MonoBehaviour
 
     public void TakeDamage(float amount)
     {
-        currentHealth = Mathf.Max(0f, currentHealth - amount);
+        float appliedDamage = Mathf.Min(currentHealth, Mathf.Max(0f, amount));
+        if (appliedDamage <= 0f) return;
+
+        currentHealth = Mathf.Max(0f, currentHealth - appliedDamage);
+        OnDamageTaken?.Invoke(appliedDamage);
         if (currentHealth <= 0f)
         {
             ResetRun();

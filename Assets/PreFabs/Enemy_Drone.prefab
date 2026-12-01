@@ -130,7 +130,7 @@ MonoBehaviour:
   flatDamageRewardOnKill: 2
   speedMultiplierRewardOnKill: 0.02
   maxHpRewardOnKill: 5
-  damageFlashDuration: 0.2
+  damageFlashDuration: 0.1
   dropPlunderOrb: 0
   plunderDropPrefab: {fileID: 0}
 --- !u!114 &1721761517474198016
@@ -153,4 +153,4 @@ MonoBehaviour:
   attackCooldown: 1.2
   firstAttackDelay: 0.6
   attackTelegraphDuration: 0.25
-  attackTelegraphColor: {r: 1, g: 0.12, b: 0.08, a: 1}
+  attackTelegraphColor: {r: 1, g: 0.72, b: 0.08, a: 1}
