@@ -27,6 +27,8 @@ public class PlayerMotor : MonoBehaviour
     private float dashEndTime;
     private float nextDashTime;
     private float verticalVelocity;
+    private Vector3 externalImpulse;
+    private float externalImpulseDecay = 12f;
 
     private float SpeedMultiplier => stats != null ? Mathf.Max(0f, stats.speedMultiplier) : 1f; // speedMultiplier
 
@@ -54,6 +56,12 @@ public class PlayerMotor : MonoBehaviour
         else
             horizontal = moveDirection * (baseMoveSpeed * SpeedMultiplier);      // speedMultiplier
 
+        if (externalImpulse.sqrMagnitude > 0.0001f)
+        {
+            horizontal += externalImpulse;
+            externalImpulse = Vector3.Lerp(externalImpulse, Vector3.zero, 1f - Mathf.Exp(-externalImpulseDecay * Time.deltaTime));
+        }
+
         if (controller.isGrounded && verticalVelocity < 0f)
             verticalVelocity = -2f;
         else
@@ -62,6 +70,20 @@ public class PlayerMotor : MonoBehaviour
         Vector3 velocity = horizontal;
         velocity.y = verticalVelocity;
         controller.Move(velocity * Time.deltaTime);
+    }
+
+    public void ApplyExternalImpulse(Vector3 impulse, float decayPerSecond = 12f)
+    {
+        externalImpulse += impulse;
+        externalImpulseDecay = Mathf.Max(0f, decayPerSecond);
+    }
+
+    public void StartForcedDash(Vector3 direction, float speed, float duration)
+    {
+        Vector3 flatDirection = Vector3.ProjectOnPlane(direction, Vector3.up);
+        dashDirection = flatDirection.sqrMagnitude > 0.001f ? flatDirection.normalized : lastMoveDirection;
+        dashEndTime = Time.time + Mathf.Max(0.05f, duration);
+        baseDashSpeed = Mathf.Max(baseDashSpeed, speed);
     }
 
     private void TryStartDash(Vector3 moveDirection)

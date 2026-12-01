@@ -251,9 +251,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 65747ecad620fd249bce2505c341f279, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerMotor
-  moveSpeed: 8
+  baseMoveSpeed: 8
   gravity: -24
-  dashSpeed: 22
+  baseDashSpeed: 22
   dashDuration: 0.16
   dashCooldown: 0.85
 --- !u!114 &262834697
@@ -287,7 +287,16 @@ MonoBehaviour:
   damageMultiplier: 1
   damagePercentPerKill: 0.02
   speedPercentPerKill: 0.01
-  milestones: 0a000000190000003200000064000000fa000000f4010000e8030000d007000088130000i
+  milestones:
+  - 10
+  - 25
+  - 50
+  - 100
+  - 250
+  - 500
+  - 1000
+  - 2000
+  - 5000
   milestoneDamageBonus: 0.15
   milestoneSpeedBonus: 0.08
 --- !u!114 &262834699
@@ -303,8 +312,18 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerCombat
   attackRange: 3.2
-  attackCooldown: 0.35
   hitboxRadius: 1.6
+  comboWindow: 0.48
+  thirdHitMultiplier: 1.35
+  dashStrikeCooldown: 3
+  dashStrikeSpeed: 22
+  dashStrikeDuration: 0.16
+  dashStrikeRange: 4.5
+  dashStrikeDamage: 40
+  shockwaveCooldown: 7
+  shockwaveRadius: 6
+  shockwaveDamage: 22
+  shockwaveKnockback: 13
   strikeVisualDuration: 0.18
   strikeVisualWidth: 0.16
   strikeVisualColor: {r: 1, g: 0.78, b: 0.28, a: 1}
@@ -323,6 +342,8 @@ GameObject:
   - component: {fileID: 330585545}
   - component: {fileID: 330585544}
   - component: {fileID: 330585547}
+  - component: {fileID: 330585548}
+  - component: {fileID: 330585548}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -448,6 +469,29 @@ MonoBehaviour:
     m_VarianceClampScale: 0.9
     m_ContrastAdaptiveSharpening: 0
   m_Version: 2
+--- !u!114 &330585548
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 330585543}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8d8f1e2a4b6c7d8e9f0a1b2c3d4e5f60, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::ThirdPersonCamera
+  target: {fileID: 262834695}
+  shoulderOffset: {x: 0.65, y: 1.6, z: 0}
+  distance: 7
+  height: 2.4
+  mouseSensitivity: 2
+  minPitch: -20
+  maxPitch: 65
+  minDistance: 1.2
+  obstacleMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
 --- !u!1 &410087039
 GameObject:
   m_ObjectHideFlags: 0
@@ -804,6 +848,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1535890201}
   - component: {fileID: 1535890202}
+  - component: {fileID: 1535890203}
   m_Layer: 0
   m_Name: ArenaManager
   m_TagString: Untagged
@@ -838,10 +883,31 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a8a1b426106dbbf4d941a8f6417fe715, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ArenaSpawner
-  enemyPrefab: {fileID: 1947992845330962003, guid: 4b042ad35d481bf4e9ff5a9e9234fb4e, type: 3}
+  swarmerPrefab: {fileID: 510000001, guid: a1b2c3d4e5f60718293a4b5c6d7e8f90, type: 3}
+  dronePrefab: {fileID: 520000001, guid: b2c3d4e5f60718293a4b5c6d7e8f9012, type: 3}
+  brutePrefab: {fileID: 530000001, guid: c3d4e5f60718293a4b5c6d7e8f901234, type: 3}
+  director: {fileID: 1535890203}
   maxActiveEnemies: 5
   spawnInterval: 2.5
   spawnRadius: 12
+  creditPerSecond: 1
+  startingCredits: 12
+  minSpawnInterval: 0.35
+--- !u!114 &1535890203
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1535890200}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9e0f1a2b3c4d5e6f7a8b9c0d1e2f3041, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::DifficultyDirector
+  baseCoefficient: 1
+  timeCoefficientPerMinute: 0.5
+  killCoefficientPerKill: 0.025
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

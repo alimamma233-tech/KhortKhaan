@@ -36,6 +36,10 @@ public class EnemyChaser : MonoBehaviour
     private int[] colorPropertyIds;
     private Color[] originalColors;
     private MaterialPropertyBlock propertyBlock;
+    private float staggerRemaining;
+    private Vector3 knockbackVelocity;
+    private float difficultySpeedScale = 1f;
+    private float difficultyDamageScale = 1f;
 
     private void Awake()
     {
@@ -62,6 +66,17 @@ public class EnemyChaser : MonoBehaviour
     {
         if (playerTransform == null && !TryAcquirePlayer()) return;
 
+        if (knockbackVelocity.sqrMagnitude > 0.001f)
+        {
+            transform.position += knockbackVelocity * Time.deltaTime;
+            knockbackVelocity = Vector3.Lerp(knockbackVelocity, Vector3.zero, 1f - Mathf.Exp(-9f * Time.deltaTime));
+        }
+        if (staggerRemaining > 0f)
+        {
+            staggerRemaining = Mathf.Max(0f, staggerRemaining - Time.deltaTime);
+            return;
+        }
+
         Vector3 toPlayer = playerTransform.position - transform.position;
         toPlayer.y = 0f;
         float distance = toPlayer.magnitude;
@@ -73,7 +88,7 @@ public class EnemyChaser : MonoBehaviour
 
             if (distance > stopDistance)
             {
-                float step = Mathf.Min(Mathf.Max(0f, moveSpeed) * Time.deltaTime, distance - stopDistance);
+                float step = Mathf.Min(Mathf.Max(0f, moveSpeed * difficultySpeedScale) * Time.deltaTime, distance - stopDistance);
                 transform.position += direction * step;
             }
         }
@@ -91,7 +106,7 @@ public class EnemyChaser : MonoBehaviour
             {
                 CancelAttackTelegraph();
                 nextAttackTime = Time.time + attackCooldown;
-                playerStats.TakeDamage(attackDamage);
+                playerStats.TakeDamage(attackDamage * difficultyDamageScale);
             }
             return;
         }
@@ -107,6 +122,20 @@ public class EnemyChaser : MonoBehaviour
     private void OnDisable()
     {
         CancelAttackTelegraph();
+    }
+
+    public void ApplyDifficultyScale(float speedScale, float damageScale)
+    {
+        difficultySpeedScale = Mathf.Max(0.1f, speedScale);
+        difficultyDamageScale = Mathf.Max(0.1f, damageScale);
+    }
+
+    public void ApplyKnockback(Vector3 direction, float speed, float staggerDuration)
+    {
+        Vector3 flatDirection = Vector3.ProjectOnPlane(direction, Vector3.up);
+        if (flatDirection.sqrMagnitude > 0.001f)
+            knockbackVelocity += flatDirection.normalized * Mathf.Max(0f, speed);
+        staggerRemaining = Mathf.Max(staggerRemaining, Mathf.Max(0f, staggerDuration));
     }
 
     private void FaceDirection(Vector3 direction)

@@ -27,6 +27,9 @@ public class EnemyTarget : MonoBehaviour
     private int[] _colorPropertyIds;
     private Color[] _originalColors;
     private MaterialPropertyBlock _propertyBlock;
+    private Vector3 knockbackVelocity;
+    private float staggerRemaining;
+    private float difficultyHealthScale = 1f;
 
     private void Awake()
     {
@@ -36,6 +39,14 @@ public class EnemyTarget : MonoBehaviour
 
     private void Update()
     {
+        if (knockbackVelocity.sqrMagnitude > 0.001f)
+        {
+            transform.position += knockbackVelocity * Time.deltaTime;
+            knockbackVelocity = Vector3.Lerp(knockbackVelocity, Vector3.zero, 1f - Mathf.Exp(-10f * Time.deltaTime));
+        }
+        if (staggerRemaining > 0f)
+            staggerRemaining = Mathf.Max(0f, staggerRemaining - Time.deltaTime);
+
         if (_flashRemaining <= 0f) return;
 
         _flashElapsed += Time.unscaledDeltaTime;
@@ -71,6 +82,24 @@ public class EnemyTarget : MonoBehaviour
             Destroy(gameObject);
         }
     }
+
+    public void TakeDamage(float amount, PlayerStats attackerStats, Vector3 knockbackDirection, float knockbackSpeed, float staggerDuration)
+    {
+        if (_dead) return;
+        Vector3 flatDirection = Vector3.ProjectOnPlane(knockbackDirection, Vector3.up);
+        if (flatDirection.sqrMagnitude > 0.001f)
+            knockbackVelocity += flatDirection.normalized * Mathf.Max(0f, knockbackSpeed);
+        staggerRemaining = Mathf.Max(staggerRemaining, Mathf.Max(0f, staggerDuration));
+        TakeDamage(amount, attackerStats);
+    }
+
+    public void ApplyDifficultyScale(float healthScale)
+    {
+        difficultyHealthScale = Mathf.Max(0.1f, healthScale);
+        _hp = maxHp * difficultyHealthScale;
+    }
+
+    public bool IsStaggered => staggerRemaining > 0f;
 
     private void CacheRendererColors()
     {

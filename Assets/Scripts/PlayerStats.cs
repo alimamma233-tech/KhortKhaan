@@ -25,6 +25,31 @@ public class PlayerStats : MonoBehaviour
     private readonly HashSet<int> _triggeredMilestones = new HashSet<int>();
 
     public event Action<int, float, float> OnPlunderUpdated;
+    public event Action<int> OnOverclockChanged;
+
+    [Header("Hunger Overclock")]
+    [SerializeField] private float overclockDecayPerSecond = 0.25f;
+    [SerializeField] private int maxOverclockStacks = 10;
+    public int HungerOverclockStacks { get; private set; }
+    private float runTimer;
+
+    public float RunTimer => runTimer;
+
+    private void Update()
+    {
+        runTimer += Time.deltaTime;
+        if (HungerOverclockStacks > 0)
+        {
+            float decay = overclockDecayPerSecond * Time.deltaTime;
+            int previous = HungerOverclockStacks;
+            HungerOverclockStacks = Mathf.Clamp(
+                Mathf.CeilToInt(HungerOverclockStacks - decay),
+                0,
+                maxOverclockStacks);
+            if (HungerOverclockStacks != previous)
+                OnOverclockChanged?.Invoke(HungerOverclockStacks);
+        }
+    }
 
     private void Awake()
     {
@@ -39,6 +64,7 @@ public class PlayerStats : MonoBehaviour
     public void RegisterKill(int bonusFlatDamage = 0, float bonusSpeedMult = 0f, float bonusMaxHp = 0f)
     {
         Kills++;
+        AddOverclockStack();
 
         damageMultiplier += damagePercentPerKill;
         speedMultiplier += speedPercentPerKill;
@@ -92,6 +118,14 @@ public class PlayerStats : MonoBehaviour
         }
 
         OnPlunderUpdated?.Invoke(Kills, damageMultiplier, speedMultiplier);
+    }
+
+    public void AddOverclockStack()
+    {
+        int previous = HungerOverclockStacks;
+        HungerOverclockStacks = Mathf.Min(maxOverclockStacks, HungerOverclockStacks + 1);
+        if (HungerOverclockStacks != previous)
+            OnOverclockChanged?.Invoke(HungerOverclockStacks);
     }
 
     public void TakeDamage(float amount)
