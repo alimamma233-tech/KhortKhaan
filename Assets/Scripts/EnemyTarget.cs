@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 public class EnemyTarget : MonoBehaviour
@@ -11,6 +12,9 @@ public class EnemyTarget : MonoBehaviour
     [Header("Optional Physical Drop (Organ / Graft / Tech)")]
     public bool dropPlunderOrb;
     public GameObject plunderDropPrefab;
+
+    [Header("Grab and Throw")]
+    [SerializeField, Min(0.1f)] private float grabResistance = 1f;
 
     [Header("Damage Feedback")]
     [SerializeField, Min(0.01f)] private float damageFlashDuration = 0.2f;
@@ -31,7 +35,30 @@ public class EnemyTarget : MonoBehaviour
     private Vector3 knockbackVelocity;
     private float staggerRemaining;
     private float difficultyHealthScale = 1f;
+    private bool isGrabbed;
+    private bool isThrown;
+    private Transform grabber;
+    private Vector3 grabLocalOffset;
+    private float grabPullSpeed;
+    private float grabRemaining;
+    private Vector3 throwDirection;
+    private Transform thrower;
+    private PlayerStats throwerStats;
+    private PlayerCombat throwerCombat;
+    private float throwSpeed;
+    private float throwRemaining;
+    private float throwDamage;
+    private float throwImpactRadius;
+    private float throwKnockback;
+    private float throwStagger;
+    private readonly RaycastHit[] throwHits = new RaycastHit[24];
 
+    private static readonly Color GrabTint = new Color(0.2f, 0.85f, 1f, 1f);
+    private static readonly Color ThrownTint = new Color(1f, 0.72f, 0.25f, 1f);
+
+    public float GrabResistance => grabResistance;
+    public bool IsGrabbed => isGrabbed;
+    public bool IsThrown => isThrown;
     private void Awake()
     {
         _hp = maxHp;
@@ -40,13 +67,21 @@ public class EnemyTarget : MonoBehaviour
 
     private void Update()
     {
-        if (knockbackVelocity.sqrMagnitude > 0.001f)
+        if (isThrown)
+        {
+            UpdateThrown();
+            if (isThrown) return;
+        }
+
+        if (isGrabbed)
+            UpdateGrabbed();
+        else if (knockbackVelocity.sqrMagnitude > 0.001f)
         {
             transform.position += knockbackVelocity * Time.deltaTime;
             knockbackVelocity = Vector3.Lerp(knockbackVelocity, Vector3.zero, 1f - Mathf.Exp(-10f * Time.deltaTime));
         }
         if (staggerRemaining > 0f)
-            staggerRemaining = Mathf.Max(0f, staggerRemaining - Time.deltaTime);
+            staggerRemaining = Mathf.Max(0f, staggerRemaining - Time.unscaledDeltaTime);
 
         if (_flashRemaining <= 0f) return;
 
@@ -92,6 +127,207 @@ public class EnemyTarget : MonoBehaviour
             knockbackVelocity += flatDirection.normalized * Mathf.Max(0f, knockbackSpeed);
         staggerRemaining = Mathf.Max(staggerRemaining, Mathf.Max(0f, staggerDuration));
         TakeDamage(amount, attackerStats);
+    }
+
+    public void TakeImpactDamage(
+        float amount,
+        PlayerStats attackerStats,
+        Vector3 knockbackDirection,
+        float knockbackSpeed,
+        float staggerDuration)
+    {
+        EnemyChaser chaser = GetComponent<EnemyChaser>();
+        if (chaser == null)
+        {
+            TakeDamage(amount, attackerStats, knockbackDirection, knockbackSpeed, staggerDuration);
+            return;
+        }
+
+        TakeDamage(amount, attackerStats);
+        chaser.ApplyKnockback(knockbackDirection, knockbackSpeed, staggerDuration);
+    }
+
+    public bool BeginGrab(Transform holder, float duration, float pullSpeed, Vector3 localHoldOffset)
+    {
+        if (_dead || isGrabbed || isThrown || holder == null) return false;
+
+        isGrabbed = true;
+        grabber = holder;
+        grabRemaining = Mathf.Max(0.1f, duration);
+        grabPullSpeed = Mathf.Max(0f, pullSpeed);
+        grabLocalOffset = localHoldOffset;
+        knockbackVelocity = Vector3.zero;
+        staggerRemaining = Mathf.Max(staggerRemaining, grabRemaining);
+        ApplyTint(GrabTint, 0.85f);
+        return true;
+    }
+
+    public void ReleaseGrab()
+    {
+        if (!isGrabbed) return;
+
+        isGrabbed = false;
+        grabber = null;
+        grabRemaining = 0f;
+        grabPullSpeed = 0f;
+        staggerRemaining = Mathf.Max(staggerRemaining, 0.15f);
+        EnemyChaser chaser = GetComponent<EnemyChaser>();
+        if (chaser != null)
+            chaser.ApplyKnockback(Vector3.zero, 0f, 0.2f);
+        ApplyTint(Color.white, 0f);
+    }
+
+    public void Launch(
+        Vector3 direction,
+        float speed,
+        float damage,
+        float impactRadius,
+        float knockbackSpeed,
+        float staggerDuration,
+        PlayerStats attackerStats,
+        Transform attacker)
+    {
+        if (_dead || !isGrabbed) return;
+
+        ReleaseGrab();
+        isThrown = true;
+        throwDirection = direction.sqrMagnitude > 0.001f ? direction.normalized : transform.forward;
+        throwSpeed = Mathf.Max(1f, speed);
+        throwDamage = Mathf.Max(0f, damage);
+        throwImpactRadius = Mathf.Max(0.1f, impactRadius);
+        throwKnockback = Mathf.Max(0f, knockbackSpeed);
+        throwStagger = Mathf.Max(0f, staggerDuration);
+        throwerStats = attackerStats;
+        thrower = attacker;
+        throwerCombat = attacker != null ? attacker.GetComponent<PlayerCombat>() : null;
+        throwRemaining = 1.5f;
+        staggerRemaining = 0f;
+        ApplyTint(ThrownTint, 0.65f);
+    }
+
+    private void UpdateGrabbed()
+    {
+        if (grabber == null || grabRemaining <= 0f)
+        {
+            ReleaseGrab();
+            return;
+        }
+
+        grabRemaining = Mathf.Max(0f, grabRemaining - Time.unscaledDeltaTime);
+        Vector3 holdPoint = grabber.TransformPoint(grabLocalOffset);
+        if (grabPullSpeed > 0f)
+        {
+            transform.position = Vector3.MoveTowards(
+                transform.position, holdPoint, grabPullSpeed * Time.deltaTime);
+            if ((transform.position - holdPoint).sqrMagnitude < 0.01f)
+                transform.position = holdPoint;
+        }
+    }
+
+    private void UpdateThrown()
+    {
+        float step = throwSpeed * Time.deltaTime;
+        throwRemaining -= Time.deltaTime;
+        if (step <= 0f)
+        {
+            if (throwRemaining <= 0f) FinishThrow();
+            return;
+        }
+
+        Vector3 origin = transform.position + Vector3.up * 0.35f;
+        int hitCount = Physics.SphereCastNonAlloc(
+            origin,
+            0.3f,
+            throwDirection,
+            throwHits,
+            step,
+            ~0,
+            QueryTriggerInteraction.Ignore);
+        int nearestIndex = -1;
+        float nearestDistance = step;
+        for (int i = 0; i < hitCount; i++)
+        {
+            Transform hitTransform = throwHits[i].transform;
+            if (hitTransform == null || hitTransform == transform || hitTransform.IsChildOf(transform) ||
+                (thrower != null && (hitTransform == thrower || hitTransform.IsChildOf(thrower))))
+                continue;
+            if (throwHits[i].distance < nearestDistance)
+            {
+                nearestDistance = throwHits[i].distance;
+                nearestIndex = i;
+            }
+        }
+
+        if (nearestIndex >= 0)
+        {
+            transform.position += throwDirection * Mathf.Max(0f, nearestDistance - 0.05f);
+            DetonateThrow(throwHits[nearestIndex].collider);
+            FinishThrow();
+            return;
+        }
+
+        transform.position += throwDirection * step;
+        if (throwRemaining <= 0f)
+            FinishThrow();
+    }
+
+    private void DetonateThrow(Collider directHit)
+    {
+        EnemyTarget directEnemy = directHit.GetComponentInParent<EnemyTarget>();
+        PlayerStats directPlayer = directHit.GetComponentInParent<PlayerStats>();
+        if (directPlayer != null && directPlayer.transform != thrower)
+        {
+            directPlayer.TakeDamage(throwDamage);
+            PlayerMotor playerMotor = directPlayer.GetComponent<PlayerMotor>();
+            if (playerMotor != null)
+                playerMotor.ApplyExternalImpulse(throwDirection * throwKnockback, 10f);
+        }
+
+        Collider[] impacts = Physics.OverlapSphere(
+            transform.position, throwImpactRadius, ~0, QueryTriggerInteraction.Ignore);
+        HashSet<EnemyTarget> damagedEnemies = new HashSet<EnemyTarget>();
+        if (directEnemy != null && directEnemy != this)
+        {
+            directEnemy.TakeImpactDamage(
+                throwDamage,
+                throwerStats,
+                throwDirection,
+                throwKnockback,
+                throwStagger);
+            damagedEnemies.Add(directEnemy);
+        }
+
+        foreach (Collider impact in impacts)
+        {
+            EnemyTarget enemy = impact.GetComponentInParent<EnemyTarget>();
+            if (enemy == null || enemy == this || !damagedEnemies.Add(enemy)) continue;
+            if (thrower != null && (enemy.transform == thrower || enemy.transform.IsChildOf(thrower)))
+                continue;
+
+            Vector3 knockback = enemy.transform.position - transform.position;
+            enemy.TakeImpactDamage(
+                throwDamage * 0.5f,
+                throwerStats,
+                knockback,
+                throwKnockback,
+                throwStagger);
+        }
+
+        if (throwerCombat != null)
+            throwerCombat.NotifyThrownImpact();
+    }
+
+    private void FinishThrow()
+    {
+        isThrown = false;
+        thrower = null;
+        throwerStats = null;
+        throwerCombat = null;
+        staggerRemaining = Mathf.Max(staggerRemaining, throwStagger);
+        EnemyChaser chaser = GetComponent<EnemyChaser>();
+        if (chaser != null)
+            chaser.ApplyKnockback(Vector3.zero, 0f, throwStagger);
+        ApplyTint(Color.white, 0f);
     }
 
     public void ApplyDifficultyScale(float healthScale)

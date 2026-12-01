@@ -29,6 +29,23 @@ public class PlayerCombat : MonoBehaviour
     [SerializeField] private float shockwaveDamage = 22f;
     [SerializeField] private float shockwaveKnockback = 13f;
 
+    [Header("Grab")]
+    [SerializeField, Min(0.1f)] private float grabRange = 8f;
+    [SerializeField, Min(0.1f)] private float grabConeRadius = 0.45f;
+    [SerializeField, Min(0.1f)] private float grabHoldDuration = 1.5f;
+    [SerializeField, Min(0f)] private float grabPullSpeed = 9f;
+    [SerializeField, Min(0f)] private float heavyGrabPullForce = 7f;
+    [SerializeField, Min(0f)] private float grabCooldown = 1.25f;
+
+    [Header("Kinetic Throw")]
+    [SerializeField, Min(0f)] private float throwCooldown = 3.5f;
+    [SerializeField, Min(1f)] private float slugSpeed = 32f;
+    [SerializeField, Min(0.1f)] private float slugLifetime = 2.5f;
+    [SerializeField, Min(0f)] private float throwDamage = 48f;
+    [SerializeField, Min(0.1f)] private float throwImpactRadius = 2.2f;
+    [SerializeField, Min(0f)] private float throwKnockback = 15f;
+    [SerializeField, Min(0f)] private float throwStagger = 0.45f;
+
     [Header("Feedback")]
     [SerializeField] private float hitstopDuration = 0.045f;
     [SerializeField] private float shakeDuration = 0.1f;
@@ -51,18 +68,41 @@ public class PlayerCombat : MonoBehaviour
     private float ringRemaining;
     private LineRenderer strikeArc;
     private LineRenderer ring;
+    private LineRenderer grabTether;
     private Material strikeMaterial;
     private Material ringMaterial;
     private ThirdPersonCamera combatCamera;
     private Coroutine shakeRoutine;
     private float hitstopRemaining;
+    private float grabCooldownRemaining;
+    private float throwCooldownRemaining;
+    private float crosshairPulseRemaining;
+    private float crosshairPulseIntensity;
+    private EnemyTarget grabTarget;
+    private EnemyTarget grabbedTarget;
+    private readonly RaycastHit[] grabHits = new RaycastHit[32];
+    private readonly RaycastHit[] projectileHits = new RaycastHit[32];
+    private readonly List<KineticSlug> kineticSlugs = new List<KineticSlug>();
     private readonly HashSet<EnemyTarget> hitTargets = new HashSet<EnemyTarget>();
 
     public float DashStrikeCooldownRemaining => Mathf.Max(0f, dashStrikeTimer);
     public float ShockwaveCooldownRemaining => Mathf.Max(0f, shockwaveTimer);
+    public float GrabCooldownRemaining => Mathf.Max(0f, grabCooldownRemaining);
+    public float ThrowCooldownRemaining => Mathf.Max(0f, throwCooldownRemaining);
+    public float CrosshairPulseStrength => crosshairPulseRemaining > 0f
+        ? crosshairPulseIntensity * Mathf.Clamp01(crosshairPulseRemaining / 0.2f)
+        : 0f;
+    public bool IsGrabTargetInRange => grabTarget != null &&
+        Vector3.Distance(transform.position, grabTarget.transform.position) <= grabRange;
     public Vector3 AimPoint => motor != null ? motor.AimPoint : transform.position + transform.forward * attackRange;
     public Vector3 AimDirection => motor != null ? motor.AimDirection : transform.forward;
     public bool IsCombatStanceActive => motor != null && motor.IsCombatStanceActive;
+
+    public void NotifyThrownImpact()
+    {
+        TriggerGameFeel();
+        TriggerCrosshairPulse(0.9f);
+    }
 
     private void Awake()
     {
@@ -71,6 +111,8 @@ public class PlayerCombat : MonoBehaviour
         CreateVisuals();
         if (Camera.main != null)
             combatCamera = Camera.main.GetComponent<ThirdPersonCamera>();
+        if (combatCamera == null)
+            combatCamera = FindAnyObjectByType<ThirdPersonCamera>();
     }
 
     private void Update()
@@ -80,6 +122,11 @@ public class PlayerCombat : MonoBehaviour
         strikeCooldownRemaining = Mathf.Max(0f, strikeCooldownRemaining - dt);
         dashStrikeTimer = Mathf.Max(0f, dashStrikeTimer - dt);
         shockwaveTimer = Mathf.Max(0f, shockwaveTimer - dt);
+        grabCooldownRemaining = Mathf.Max(0f, grabCooldownRemaining - dt);
+        throwCooldownRemaining = Mathf.Max(0f, throwCooldownRemaining - dt);
+        crosshairPulseRemaining = Mathf.Max(0f, crosshairPulseRemaining - dt);
+        if (crosshairPulseRemaining <= 0f)
+            crosshairPulseIntensity = 0f;
         visualRemaining = Mathf.Max(0f, visualRemaining - dt);
         ringRemaining = Mathf.Max(0f, ringRemaining - dt);
         if (hitstopRemaining > 0f)
@@ -90,6 +137,10 @@ public class PlayerCombat : MonoBehaviour
         }
         if (strikeArc != null) strikeArc.enabled = visualRemaining > 0f;
         if (ring != null) ring.enabled = ringRemaining > 0f;
+
+        UpdateKineticSlugs(Time.deltaTime);
+        UpdateGrabTarget();
+        UpdateGrabTether();
 
         if (comboTimer <= 0f)
             comboStep = 0;
@@ -102,6 +153,9 @@ public class PlayerCombat : MonoBehaviour
                                 (keyboard != null && keyboard.eKey.wasPressedThisFrame);
         bool utilityPressed = keyboard != null &&
                               (keyboard.qKey.wasPressedThisFrame || keyboard.rKey.wasPressedThisFrame);
+        bool grabPressed = (keyboard != null && keyboard.fKey.wasPressedThisFrame) ||
+                           (mouse != null && mouse.middleButton.wasPressedThisFrame);
+        bool throwPressed = keyboard != null && keyboard.gKey.wasPressedThisFrame;
 
         if (primaryPressed)
             attackBuffered = true;
@@ -109,6 +163,10 @@ public class PlayerCombat : MonoBehaviour
             TryPerformDashStrike();
         if (utilityPressed)
             TryPerformShockwave();
+        if (grabPressed)
+            TryGrabOrThrow();
+        if (throwPressed)
+            TryThrowAction();
 
         if (attackBuffered)
             TryPerformBufferedAttack();
@@ -157,7 +215,11 @@ public class PlayerCombat : MonoBehaviour
             ApplyDamage(enemy, damage, knockback, step == 2 ? 8f : 5f, step == 2 ? 0.18f : 0f);
             landed = true;
         }
-        if (landed) TriggerGameFeel();
+        if (landed)
+        {
+            TriggerGameFeel();
+            if (step == 2) TriggerCrosshairPulse(1f);
+        }
     }
 
     private void TryPerformDashStrike()
@@ -212,30 +274,298 @@ public class PlayerCombat : MonoBehaviour
         if (landed) TriggerGameFeel();
     }
 
+    private void TryGrabOrThrow()
+    {
+        if (grabbedTarget != null && grabbedTarget.IsGrabbed)
+        {
+            TryThrowGrabbedTarget();
+            return;
+        }
+
+        TryGrabTarget();
+    }
+
+    private void TryGrabTarget()
+    {
+        if (grabCooldownRemaining > 0f || !IsGrabTargetInRange || grabTarget.IsGrabbed) return;
+
+        bool heavyTarget = grabTarget.GrabResistance >= 1.75f;
+        float pullSpeed = heavyTarget ? 0f : grabPullSpeed / Mathf.Max(0.5f, grabTarget.GrabResistance);
+        if (!grabTarget.BeginGrab(transform, grabHoldDuration, pullSpeed, new Vector3(0f, 1f, 1.2f)))
+            return;
+
+        grabbedTarget = grabTarget;
+        grabCooldownRemaining = grabCooldown;
+        motor.BeginCombatStance(grabHoldDuration);
+        if (heavyTarget)
+        {
+            Vector3 pullDirection = Vector3.ProjectOnPlane(
+                grabTarget.transform.position - transform.position, Vector3.up).normalized;
+            motor.ApplyExternalImpulse(pullDirection * heavyGrabPullForce, 7f);
+        }
+        TriggerCrosshairPulse(0.9f);
+    }
+
+    private void TryThrowAction()
+    {
+        if (throwCooldownRemaining > 0f) return;
+        if (grabbedTarget != null && grabbedTarget.IsGrabbed)
+            TryThrowGrabbedTarget();
+        else
+            FireKineticSlug();
+    }
+
+    private void TryThrowGrabbedTarget()
+    {
+        if (throwCooldownRemaining > 0f || grabbedTarget == null || !grabbedTarget.IsGrabbed) return;
+
+        Vector3 origin = transform.position + Vector3.up;
+        Vector3 direction = GetAimDirection(origin);
+        grabbedTarget.Launch(
+            direction,
+            22f,
+            throwDamage * stats.damageMultiplier,
+            throwImpactRadius,
+            throwKnockback,
+            throwStagger,
+            stats,
+            transform);
+        grabbedTarget = null;
+        throwCooldownRemaining = throwCooldown;
+        motor.BeginCombatStance(0.35f);
+        TriggerCrosshairPulse(1f);
+    }
+
+    private void FireKineticSlug()
+    {
+        Vector3 origin = transform.position + Vector3.up;
+        Vector3 direction = GetAimDirection(origin);
+        GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        visual.name = "Kinetic Runic Slug";
+        visual.transform.position = origin + direction * 0.65f;
+        visual.transform.localScale = Vector3.one * 0.28f;
+
+        SphereCollider sphere = visual.GetComponent<SphereCollider>();
+        if (sphere != null) sphere.enabled = false;
+        Renderer projectileRenderer = visual.GetComponent<Renderer>();
+        if (projectileRenderer != null)
+        {
+            if (strikeMaterial != null)
+                projectileRenderer.sharedMaterial = strikeMaterial;
+            MaterialPropertyBlock block = new MaterialPropertyBlock();
+            projectileRenderer.GetPropertyBlock(block);
+            block.SetColor("_BaseColor", new Color(0.25f, 0.9f, 1f, 1f));
+            block.SetColor("_Color", new Color(0.25f, 0.9f, 1f, 1f));
+            projectileRenderer.SetPropertyBlock(block);
+        }
+
+        TrailRenderer trail = visual.AddComponent<TrailRenderer>();
+        trail.time = 0.24f;
+        trail.minVertexDistance = 0.04f;
+        trail.startWidth = 0.14f;
+        trail.endWidth = 0.01f;
+        if (strikeMaterial != null) trail.sharedMaterial = strikeMaterial;
+        kineticSlugs.Add(new KineticSlug(visual, direction, slugLifetime));
+        throwCooldownRemaining = throwCooldown;
+        motor.BeginCombatStance(0.25f);
+    }
+
+    private void UpdateKineticSlugs(float deltaTime)
+    {
+        for (int i = kineticSlugs.Count - 1; i >= 0; i--)
+        {
+            KineticSlug slug = kineticSlugs[i];
+            if (slug.Visual == null)
+            {
+                kineticSlugs.RemoveAt(i);
+                continue;
+            }
+
+            if (deltaTime <= 0f) continue;
+            float travelDistance = slugSpeed * deltaTime;
+            int hitCount = Physics.SphereCastNonAlloc(
+                slug.Visual.transform.position,
+                0.14f,
+                slug.Direction,
+                projectileHits,
+                travelDistance,
+                ~0,
+                QueryTriggerInteraction.Ignore);
+            int nearestIndex = -1;
+            float nearestDistance = travelDistance;
+            for (int hitIndex = 0; hitIndex < hitCount; hitIndex++)
+            {
+                Transform hitTransform = projectileHits[hitIndex].transform;
+                if (hitTransform == null || hitTransform == transform || hitTransform.IsChildOf(transform))
+                    continue;
+                if (projectileHits[hitIndex].distance < nearestDistance)
+                {
+                    nearestDistance = projectileHits[hitIndex].distance;
+                    nearestIndex = hitIndex;
+                }
+            }
+
+            if (nearestIndex >= 0)
+            {
+                slug.Visual.transform.position += slug.Direction * Mathf.Max(0f, nearestDistance - 0.04f);
+                DetonateKineticSlug(slug.Visual.transform.position, projectileHits[nearestIndex].collider);
+                Destroy(slug.Visual);
+                kineticSlugs.RemoveAt(i);
+                continue;
+            }
+
+            slug.Visual.transform.position += slug.Direction * travelDistance;
+            slug.Remaining -= deltaTime;
+            if (slug.Remaining <= 0f)
+            {
+                Destroy(slug.Visual);
+                kineticSlugs.RemoveAt(i);
+            }
+        }
+    }
+
+    private void DetonateKineticSlug(Vector3 position, Collider directHit)
+    {
+        Collider[] impacts = Physics.OverlapSphere(
+            position, throwImpactRadius, ~0, QueryTriggerInteraction.Ignore);
+        hitTargets.Clear();
+        HashSet<PlayerStats> damagedPlayers = new HashSet<PlayerStats>();
+        bool confirmed = false;
+
+        EnemyTarget directEnemy = directHit.GetComponentInParent<EnemyTarget>();
+        if (directEnemy != null && hitTargets.Add(directEnemy))
+        {
+            ApplyDamage(
+                directEnemy,
+                throwDamage * stats.damageMultiplier,
+                directEnemy.transform.position - position,
+                throwKnockback,
+                throwStagger);
+            confirmed = true;
+        }
+
+        PlayerStats directPlayer = directHit.GetComponentInParent<PlayerStats>();
+        if (directPlayer != null && directPlayer != stats && damagedPlayers.Add(directPlayer))
+        {
+            directPlayer.TakeDamage(throwDamage * stats.damageMultiplier);
+            confirmed = true;
+        }
+
+        foreach (Collider impact in impacts)
+        {
+            EnemyTarget enemy = impact.GetComponentInParent<EnemyTarget>();
+            if (enemy != null && hitTargets.Add(enemy))
+            {
+                Vector3 knockback = enemy.transform.position - position;
+                ApplyDamage(
+                    enemy,
+                    throwDamage * stats.damageMultiplier * 0.5f,
+                    knockback,
+                    throwKnockback,
+                    throwStagger);
+                confirmed = true;
+                continue;
+            }
+
+            PlayerStats victim = impact.GetComponentInParent<PlayerStats>();
+            if (victim != null && victim != stats && damagedPlayers.Add(victim))
+            {
+                victim.TakeDamage(throwDamage * stats.damageMultiplier * 0.5f);
+                confirmed = true;
+            }
+        }
+
+        if (confirmed)
+        {
+            TriggerGameFeel();
+            TriggerCrosshairPulse(0.9f);
+        }
+    }
+
+    private void UpdateGrabTarget()
+    {
+        if (grabbedTarget == null || !grabbedTarget.IsGrabbed)
+            grabbedTarget = null;
+
+        if (combatCamera == null)
+        {
+            grabTarget = null;
+            return;
+        }
+
+        Ray aimRay = combatCamera.AimRay;
+        float cameraOffset = Vector3.Distance(aimRay.origin, transform.position);
+        int hitCount = Physics.SphereCastNonAlloc(
+            aimRay,
+            grabConeRadius,
+            grabHits,
+            grabRange + cameraOffset,
+            ~0,
+            QueryTriggerInteraction.Ignore);
+        int nearestIndex = -1;
+        float nearestDistance = grabRange + cameraOffset;
+        for (int i = 0; i < hitCount; i++)
+        {
+            Transform hitTransform = grabHits[i].transform;
+            if (hitTransform == null || hitTransform == transform || hitTransform.IsChildOf(transform))
+                continue;
+            if (grabHits[i].distance < nearestDistance)
+            {
+                nearestDistance = grabHits[i].distance;
+                nearestIndex = i;
+            }
+        }
+
+        grabTarget = nearestIndex >= 0
+            ? grabHits[nearestIndex].collider.GetComponentInParent<EnemyTarget>()
+            : null;
+        if (grabTarget != null &&
+            Vector3.Distance(transform.position, grabTarget.transform.position) > grabRange)
+            grabTarget = null;
+    }
+
+    private void UpdateGrabTether()
+    {
+        if (grabTether == null) return;
+        if (grabbedTarget == null || !grabbedTarget.IsGrabbed)
+        {
+            grabTether.enabled = false;
+            return;
+        }
+
+        grabTether.enabled = true;
+        grabTether.SetPosition(0, transform.position + Vector3.up);
+        grabTether.SetPosition(1, grabbedTarget.transform.position + Vector3.up);
+    }
+
+    private void TriggerCrosshairPulse(float intensity)
+    {
+        crosshairPulseIntensity = Mathf.Max(crosshairPulseIntensity, Mathf.Clamp01(intensity));
+        crosshairPulseRemaining = Mathf.Max(crosshairPulseRemaining, 0.2f);
+    }
+
     private Vector3 GetHorizontalAimDirection(Vector3 origin)
     {
-        Vector3 direction = motor.GetAimDirection(origin);
+        Vector3 direction = GetAimDirection(origin);
         Vector3 horizontalDirection = Vector3.ProjectOnPlane(direction, Vector3.up);
         if (horizontalDirection.sqrMagnitude < 0.001f)
             horizontalDirection = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
         return horizontalDirection.sqrMagnitude > 0.001f ? horizontalDirection.normalized : Vector3.forward;
     }
 
+    private Vector3 GetAimDirection(Vector3 origin)
+    {
+        return motor != null ? motor.GetAimDirection(origin) : transform.forward;
+    }
+
     private void ApplyDamage(EnemyTarget enemy, float damage, Vector3 knockback, float knockbackSpeed, float staggerDuration)
     {
-        EnemyChaser chaser = enemy.GetComponent<EnemyChaser>();
-        if (chaser == null)
-        {
-            enemy.TakeDamage(damage, stats, knockback, knockbackSpeed, staggerDuration);
-            return;
-        }
-
-        enemy.TakeDamage(damage, stats);
-        chaser.ApplyKnockback(knockback, knockbackSpeed, staggerDuration);
+        enemy.TakeImpactDamage(damage, stats, knockback, knockbackSpeed, staggerDuration);
     }
 
     private void TriggerGameFeel()
     {
+        TriggerCrosshairPulse(0.65f);
         hitstopRemaining = Mathf.Max(hitstopRemaining, hitstopDuration);
         Time.timeScale = hitstopRemaining > 0f ? 0.05f : 1f;
         if (shakeRoutine != null) StopCoroutine(shakeRoutine);
@@ -274,6 +604,14 @@ public class PlayerCombat : MonoBehaviour
         ring.positionCount = 33;
         ringMaterial = CreateMaterial(shader);
         ring.sharedMaterial = ringMaterial;
+        grabTether = CreateLine("Grab Tether", transform, shader, 0.06f);
+        grabTether.useWorldSpace = true;
+        grabTether.positionCount = 2;
+        grabTether.startWidth = 0.055f;
+        grabTether.endWidth = 0.025f;
+        grabTether.startColor = new Color(0.25f, 0.9f, 1f, 0.95f);
+        grabTether.endColor = new Color(0.25f, 0.9f, 1f, 0.6f);
+        grabTether.sharedMaterial = strikeMaterial;
     }
 
     private static LineRenderer CreateLine(string name, Transform parent, Shader shader, float width)
@@ -336,10 +674,25 @@ public class PlayerCombat : MonoBehaviour
         ring.endColor = color;
     }
 
+    private sealed class KineticSlug
+    {
+        public readonly GameObject Visual;
+        public readonly Vector3 Direction;
+        public float Remaining;
+
+        public KineticSlug(GameObject visual, Vector3 direction, float remaining)
+        {
+            Visual = visual;
+            Direction = direction;
+            Remaining = remaining;
+        }
+    }
+
     private void OnDestroy()
     {
         hitstopRemaining = 0f;
         Time.timeScale = 1f;
+        DestroyKineticSlugs();
         if (strikeMaterial != null) Destroy(strikeMaterial);
         if (ringMaterial != null) Destroy(ringMaterial);
     }
@@ -355,5 +708,22 @@ public class PlayerCombat : MonoBehaviour
         }
         if (combatCamera != null)
             combatCamera.SetCombatPunchOffset(Vector3.zero);
+        ReleaseGrabbedTarget();
+        DestroyKineticSlugs();
+    }
+
+    private void ReleaseGrabbedTarget()
+    {
+        if (grabbedTarget != null)
+            grabbedTarget.ReleaseGrab();
+        grabbedTarget = null;
+    }
+
+    private void DestroyKineticSlugs()
+    {
+        for (int i = 0; i < kineticSlugs.Count; i++)
+            if (kineticSlugs[i].Visual != null)
+                Destroy(kineticSlugs[i].Visual);
+        kineticSlugs.Clear();
     }
 }

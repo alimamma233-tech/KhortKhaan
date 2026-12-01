@@ -332,6 +332,19 @@ MonoBehaviour:
   shockwaveRadius: 6
   shockwaveDamage: 22
   shockwaveKnockback: 13
+  grabRange: 8
+  grabConeRadius: 0.45
+  grabHoldDuration: 1.5
+  grabPullSpeed: 9
+  heavyGrabPullForce: 7
+  grabCooldown: 1.25
+  throwCooldown: 3.5
+  slugSpeed: 32
+  slugLifetime: 2.5
+  throwDamage: 48
+  throwImpactRadius: 2.2
+  throwKnockback: 15
+  throwStagger: 0.45
   strikeVisualDuration: 0.18
   strikeVisualWidth: 0.16
   strikeVisualColor: {r: 1, g: 0.78, b: 0.28, a: 1}
@@ -842,6 +855,8 @@ MonoBehaviour:
   swarmerPrefab: {fileID: 510000001, guid: a1b2c3d4e5f60718293a4b5c6d7e8f90, type: 3}
   dronePrefab: {fileID: 1947992845330962003, guid: b2c3d4e5f60718293a4b5c6d7e8f9012, type: 3}
   brutePrefab: {fileID: 530000001, guid: c3d4e5f60718293a4b5c6d7e8f901234, type: 3}
+  chargerPrefab: {fileID: 610000001, guid: f2cc97ba2c8a4154b22cc712fa3452dd, type: 3}
+  shooterPrefab: {fileID: 710000001, guid: 7632d8502bea4cfc905b189b0c54cdab, type: 3}
   director: {fileID: 1535890203}
   maxActiveEnemies: 5
   spawnInterval: 2.5

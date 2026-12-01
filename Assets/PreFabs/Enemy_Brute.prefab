@@ -45,6 +45,7 @@ MonoBehaviour:
   damageFlashDuration: 0.24
   dropPlunderOrb: 1
   plunderDropPrefab: {fileID: 2940354321567955855, guid: ddb1f9e54dfa23d4db1679551c8fa301, type: 3}
+  grabResistance: 2.5
 --- !u!114 &530000007
 MonoBehaviour:
   m_ObjectHideFlags: 0

@@ -27,6 +27,8 @@ public class ThirdPersonCamera : MonoBehaviour
 
     public Vector3 AimPoint { get; private set; }
     public Vector3 AimDirection { get; private set; }
+    public Ray AimRay { get; private set; }
+    public EnemyTarget AimTarget { get; private set; }
     public bool IsCombatStanceActive => playerMotor != null && playerMotor.IsCombatStanceActive;
 
     public void SetCombatPunchOffset(Vector3 offset)
@@ -50,6 +52,9 @@ public class ThirdPersonCamera : MonoBehaviour
             playerMotor = target.GetComponent<PlayerMotor>();
 
         AimPoint = transform.position + transform.forward * aimDistance;
+        AimRay = viewCamera != null
+            ? viewCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f))
+            : new Ray(transform.position, transform.forward);
         AimDirection = target != null
             ? GetAimDirection(target.position + Vector3.up)
             : transform.forward;
@@ -108,21 +113,28 @@ public class ThirdPersonCamera : MonoBehaviour
             viewCamera = GetComponent<Camera>();
         if (viewCamera == null)
         {
+            AimRay = new Ray(transform.position, transform.forward);
             AimPoint = transform.position + transform.forward * aimDistance;
+            AimTarget = null;
         }
         else
         {
             Ray ray = viewCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+            AimRay = ray;
             int hitCount = Physics.RaycastNonAlloc(
                 ray, aimHits, aimDistance, aimMask, QueryTriggerInteraction.Ignore);
             float nearestDistance = aimDistance;
+            AimTarget = null;
 
             for (int i = 0; i < hitCount; i++)
             {
                 Transform hitTransform = aimHits[i].transform;
                 if (hitTransform == null || IsTargetCollider(hitTransform)) continue;
                 if (aimHits[i].distance < nearestDistance)
+                {
                     nearestDistance = aimHits[i].distance;
+                    AimTarget = hitTransform.GetComponentInParent<EnemyTarget>();
+                }
             }
 
             AimPoint = ray.GetPoint(nearestDistance);

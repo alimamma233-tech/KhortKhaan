@@ -6,6 +6,8 @@ public class ArenaSpawner : MonoBehaviour
     [SerializeField] private GameObject swarmerPrefab;
     [SerializeField] private GameObject dronePrefab;
     [SerializeField] private GameObject brutePrefab;
+    [SerializeField] private GameObject chargerPrefab;
+    [SerializeField] private GameObject shooterPrefab;
     [SerializeField] private DifficultyDirector director;
     public int maxActiveEnemies = 5;
     public float spawnInterval = 2.5f;
@@ -27,7 +29,8 @@ public class ArenaSpawner : MonoBehaviour
     {
         float coefficient = director != null ? director.DifficultyCoefficient : 1f;
         credits += creditPerSecond * Mathf.Max(1f, coefficient) * Time.deltaTime;
-        if (swarmerPrefab == null && dronePrefab == null && brutePrefab == null) return;
+        if (swarmerPrefab == null && dronePrefab == null && brutePrefab == null &&
+            chargerPrefab == null && shooterPrefab == null) return;
 
         int activeCount = FindObjectsByType<EnemyTarget>().Length;
         int scaledMax = Mathf.RoundToInt(maxActiveEnemies * Mathf.Lerp(1f, 1.8f, Mathf.Clamp01((coefficient - 1f) / 4f)));
@@ -69,18 +72,31 @@ public class ArenaSpawner : MonoBehaviour
 
     private GameObject SelectWeightedPrefab(float coefficient)
     {
-        float swarmerWeight = 70f;
-        float droneWeight = Mathf.Clamp(coefficient * 12f, 12f, 42f);
-        float bruteWeight = Mathf.Clamp((coefficient - 2f) * 18f, 0f, 28f);
-        float roll = Random.Range(0f, swarmerWeight + droneWeight + bruteWeight);
-        if (roll < swarmerWeight) return swarmerPrefab != null ? swarmerPrefab : dronePrefab != null ? dronePrefab : brutePrefab;
-        if (roll < swarmerWeight + droneWeight) return dronePrefab != null ? dronePrefab : brutePrefab != null ? brutePrefab : swarmerPrefab;
-        return brutePrefab != null ? brutePrefab : dronePrefab != null ? dronePrefab : swarmerPrefab;
+        float swarmerWeight = swarmerPrefab != null ? 70f : 0f;
+        float droneWeight = dronePrefab != null ? Mathf.Clamp(coefficient * 12f, 12f, 42f) : 0f;
+        float bruteWeight = brutePrefab != null ? Mathf.Clamp((coefficient - 2f) * 18f, 0f, 28f) : 0f;
+        float chargerWeight = chargerPrefab != null ? Mathf.Clamp((coefficient - 1.6f) * 12f, 0f, 30f) : 0f;
+        float shooterWeight = shooterPrefab != null ? Mathf.Clamp((coefficient - 1.6f) * 10f, 0f, 26f) : 0f;
+        float totalWeight = swarmerWeight + droneWeight + bruteWeight + chargerWeight + shooterWeight;
+        if (totalWeight <= 0f)
+            return chargerPrefab ?? shooterPrefab ?? brutePrefab ?? dronePrefab ?? swarmerPrefab;
+        float roll = Random.Range(0f, totalWeight);
+
+        if (roll < swarmerWeight) return swarmerPrefab;
+        roll -= swarmerWeight;
+        if (roll < droneWeight) return dronePrefab;
+        roll -= droneWeight;
+        if (roll < bruteWeight) return brutePrefab;
+        roll -= bruteWeight;
+        if (roll < chargerWeight) return chargerPrefab;
+        return shooterPrefab != null ? shooterPrefab : brutePrefab ?? dronePrefab ?? swarmerPrefab;
     }
 
     private float GetCost(GameObject prefab)
     {
         if (prefab == brutePrefab) return 16f;
+        if (prefab == chargerPrefab) return 12f;
+        if (prefab == shooterPrefab) return 10f;
         if (prefab == dronePrefab) return 8f;
         return 4f;
     }
