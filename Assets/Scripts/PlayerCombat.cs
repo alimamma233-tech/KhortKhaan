@@ -40,6 +40,7 @@ public class PlayerCombat : MonoBehaviour
     private PlayerStats stats;
     private PlayerMotor motor;
     private float comboTimer;
+    private float strikeCooldownRemaining;
     private float dashStrikeTimer;
     private float shockwaveTimer;
     private int comboStep;
@@ -52,8 +53,8 @@ public class PlayerCombat : MonoBehaviour
     private Material ringMaterial;
     private Transform cameraTransform;
     private Vector3 cameraBaseLocalPosition;
-    private Coroutine hitstopRoutine;
     private Coroutine shakeRoutine;
+    private float hitstopRemaining;
 
     public float DashStrikeCooldownRemaining => Mathf.Max(0f, dashStrikeTimer);
     public float ShockwaveCooldownRemaining => Mathf.Max(0f, shockwaveTimer);
@@ -74,10 +75,17 @@ public class PlayerCombat : MonoBehaviour
     {
         float dt = Time.unscaledDeltaTime;
         comboTimer = Mathf.Max(0f, comboTimer - dt);
+        strikeCooldownRemaining = Mathf.Max(0f, strikeCooldownRemaining - dt);
         dashStrikeTimer = Mathf.Max(0f, dashStrikeTimer - dt);
         shockwaveTimer = Mathf.Max(0f, shockwaveTimer - dt);
         visualRemaining = Mathf.Max(0f, visualRemaining - dt);
         ringRemaining = Mathf.Max(0f, ringRemaining - dt);
+        if (hitstopRemaining > 0f)
+        {
+            hitstopRemaining = Mathf.Max(0f, hitstopRemaining - dt);
+            if (hitstopRemaining <= 0f)
+                Time.timeScale = 1f;
+        }
         if (strikeArc != null) strikeArc.enabled = visualRemaining > 0f;
         if (ring != null) ring.enabled = ringRemaining > 0f;
 
@@ -94,37 +102,28 @@ public class PlayerCombat : MonoBehaviour
                               (keyboard.qKey.wasPressedThisFrame || keyboard.rKey.wasPressedThisFrame);
 
         if (primaryPressed)
-        {
-            if (comboTimer > 0f || comboStep == 0)
-                attackBuffered = true;
-            else
-                attackBuffered = true;
-            TryPerformBufferedAttack();
-        }
+            attackBuffered = true;
         if (secondaryPressed)
             TryPerformDashStrike();
         if (utilityPressed)
             TryPerformShockwave();
 
-        if (attackBuffered && comboTimer > 0f)
+        if (attackBuffered)
             TryPerformBufferedAttack();
     }
 
     private void TryPerformBufferedAttack()
     {
-        if (!attackBuffered) return;
-        float cooldown = strikeCooldowns[Mathf.Clamp(comboStep, 0, strikeCooldowns.Length - 1)];
-        if (comboTimer > 0f && comboStep > 0)
-        {
-            attackBuffered = false;
-            PerformStrike(comboStep);
-            comboStep = (comboStep + 1) % 3;
-            comboTimer = comboWindow;
-            return;
-        }
+        if (!attackBuffered || strikeCooldownRemaining > 0f) return;
+
+        int step = comboTimer > 0f && comboStep > 0 ? comboStep : 0;
+        float cooldown = strikeCooldowns != null && strikeCooldowns.Length > 0
+            ? strikeCooldowns[Mathf.Clamp(step, 0, strikeCooldowns.Length - 1)]
+            : 0f;
         attackBuffered = false;
-        PerformStrike(0);
-        comboStep = 1;
+        PerformStrike(step);
+        strikeCooldownRemaining = Mathf.Max(0f, cooldown);
+        comboStep = (step + 1) % 3;
         comboTimer = comboWindow;
     }
 
@@ -139,10 +138,7 @@ public class PlayerCombat : MonoBehaviour
             EnemyTarget enemy = hit.GetComponentInParent<EnemyTarget>();
             if (enemy == null) continue;
             Vector3 knockback = (enemy.transform.position - transform.position).normalized;
-            enemy.TakeDamage(damage, stats, knockback, step == 2 ? 8f : 5f, step == 2 ? 0.18f : 0f);
-            EnemyChaser chaser = enemy.GetComponent<EnemyChaser>();
-            if (chaser != null)
-                chaser.ApplyKnockback(knockback, step == 2 ? 8f : 5f, step == 2 ? 0.18f : 0f);
+            ApplyDamage(enemy, damage, knockback, step == 2 ? 8f : 5f, step == 2 ? 0.18f : 0f);
             landed = true;
         }
         if (landed) TriggerGameFeel();
@@ -161,9 +157,7 @@ public class PlayerCombat : MonoBehaviour
             EnemyTarget enemy = hit.GetComponentInParent<EnemyTarget>();
             if (enemy == null) continue;
             Vector3 knockback = (enemy.transform.position - transform.position).normalized;
-            enemy.TakeDamage(dashStrikeDamage * stats.damageMultiplier, stats, knockback, 12f, 0.35f);
-            EnemyChaser chaser = enemy.GetComponent<EnemyChaser>();
-            if (chaser != null) chaser.ApplyKnockback(knockback, 12f, 0.35f);
+            ApplyDamage(enemy, dashStrikeDamage * stats.damageMultiplier, knockback, 12f, 0.35f);
             landed = true;
         }
         if (landed) TriggerGameFeel();
@@ -180,28 +174,31 @@ public class PlayerCombat : MonoBehaviour
             EnemyTarget enemy = hit.GetComponentInParent<EnemyTarget>();
             if (enemy == null) continue;
             Vector3 knockback = (enemy.transform.position - transform.position).normalized;
-            enemy.TakeDamage(shockwaveDamage * stats.damageMultiplier, stats, knockback, shockwaveKnockback, 0.45f);
-            EnemyChaser chaser = enemy.GetComponent<EnemyChaser>();
-            if (chaser != null) chaser.ApplyKnockback(knockback, shockwaveKnockback, 0.45f);
+            ApplyDamage(enemy, shockwaveDamage * stats.damageMultiplier, knockback, shockwaveKnockback, 0.45f);
             landed = true;
         }
         if (landed) TriggerGameFeel();
     }
 
-    private void TriggerGameFeel()
+    private void ApplyDamage(EnemyTarget enemy, float damage, Vector3 knockback, float knockbackSpeed, float staggerDuration)
     {
-        if (hitstopRoutine != null) StopCoroutine(hitstopRoutine);
-        hitstopRoutine = StartCoroutine(HitstopRoutine());
-        if (shakeRoutine != null) StopCoroutine(shakeRoutine);
-        shakeRoutine = StartCoroutine(ShakeRoutine());
+        EnemyChaser chaser = enemy.GetComponent<EnemyChaser>();
+        if (chaser == null)
+        {
+            enemy.TakeDamage(damage, stats, knockback, knockbackSpeed, staggerDuration);
+            return;
+        }
+
+        enemy.TakeDamage(damage, stats);
+        chaser.ApplyKnockback(knockback, knockbackSpeed, staggerDuration);
     }
 
-    private IEnumerator HitstopRoutine()
+    private void TriggerGameFeel()
     {
-        Time.timeScale = 0.05f;
-        yield return new WaitForSecondsRealtime(hitstopDuration);
-        Time.timeScale = 1f;
-        hitstopRoutine = null;
+        hitstopRemaining = Mathf.Max(hitstopRemaining, hitstopDuration);
+        Time.timeScale = hitstopRemaining > 0f ? 0.05f : 1f;
+        if (shakeRoutine != null) StopCoroutine(shakeRoutine);
+        shakeRoutine = StartCoroutine(ShakeRoutine());
     }
 
     private IEnumerator ShakeRoutine()
@@ -296,8 +293,22 @@ public class PlayerCombat : MonoBehaviour
 
     private void OnDestroy()
     {
+        hitstopRemaining = 0f;
         Time.timeScale = 1f;
         if (strikeMaterial != null) Destroy(strikeMaterial);
         if (ringMaterial != null) Destroy(ringMaterial);
+    }
+
+    private void OnDisable()
+    {
+        hitstopRemaining = 0f;
+        Time.timeScale = 1f;
+        if (shakeRoutine != null)
+        {
+            StopCoroutine(shakeRoutine);
+            shakeRoutine = null;
+        }
+        if (cameraTransform != null)
+            cameraTransform.localPosition = cameraBaseLocalPosition;
     }
 }

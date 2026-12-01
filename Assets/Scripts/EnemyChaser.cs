@@ -73,7 +73,7 @@ public class EnemyChaser : MonoBehaviour
         }
         if (staggerRemaining > 0f)
         {
-            staggerRemaining = Mathf.Max(0f, staggerRemaining - Time.deltaTime);
+            staggerRemaining = Mathf.Max(0f, staggerRemaining - Time.unscaledDeltaTime);
             return;
         }
 
@@ -101,7 +101,7 @@ public class EnemyChaser : MonoBehaviour
                 return;
             }
 
-            telegraphRemaining -= Time.deltaTime;
+            telegraphRemaining -= Time.unscaledDeltaTime;
             if (telegraphRemaining <= 0f)
             {
                 CancelAttackTelegraph();
